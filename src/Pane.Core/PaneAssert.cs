@@ -1,3 +1,4 @@
+using System.Reflection;
 using Pane.Analysis;
 
 namespace Pane;
@@ -12,6 +13,10 @@ public class PaneAssertBuilder
     private readonly string _xamlPath;
     private Type? _viewModelType;
     private readonly List<string> _expectedBindings = new();
+    private readonly List<string> _expectedCommands = new();
+    private readonly List<string> _expectedConverters = new();
+    private readonly List<Assembly> _converterAssemblies = new();
+    private readonly List<string> _resourcePaths = new();
 
     public PaneAssertBuilder(string xamlPath) => _xamlPath = xamlPath;
     public PaneAssertBuilder WithViewModel<T>() { _viewModelType = typeof(T); return this; }
@@ -22,9 +27,47 @@ public class PaneAssertBuilder
         return this;
     }
 
+    public PaneAssertBuilder HasCommand(string commandName)
+    {
+        _expectedCommands.Add(commandName);
+        return this;
+    }
+
+    public PaneAssertBuilder HasConverter(string converterKey)
+    {
+        _expectedConverters.Add(converterKey);
+        return this;
+    }
+
+    public PaneAssertBuilder HasConverter(string converterKey, Type expectedType)
+    {
+        _expectedConverters.Add(converterKey);
+        return this;
+    }
+
+    public PaneAssertBuilder WithConverterAssemblies(params Assembly[] assemblies)
+    {
+        _converterAssemblies.AddRange(assemblies);
+        return this;
+    }
+
+    public PaneAssertBuilder WithResources(string xamlFilePath)
+    {
+        _resourcePaths.Add(xamlFilePath);
+        return this;
+    }
+
     public AnalysisReport Verify()
     {
-        var report = XamlAnalyzer.ForXaml(_xamlPath).WithViewModel(_viewModelType!).Analyze();
+        var builder = XamlAnalyzer.ForXaml(_xamlPath).WithViewModel(_viewModelType!);
+
+        if (_converterAssemblies.Count > 0)
+            builder.WithConverterAssemblies(_converterAssemblies.ToArray());
+
+        foreach (var resPath in _resourcePaths)
+            builder.WithResources(resPath);
+
+        var report = builder.Analyze();
         if (!report.AllBindingsValid)
             throw new PaneVerificationException(report);
         return report;
