@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Pane.Wpf</RootNamespace>
+    <Description>WPF runtime binding evaluation for Pane testing framework</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Pane.Core\Pane.Core.csproj" />
+  </ItemGroup>
+</Project>
