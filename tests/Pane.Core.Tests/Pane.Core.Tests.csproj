@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Pane.Core\Pane.Core.csproj" />
+    <ProjectReference Include="..\..\src\Pane.Generator\Pane.Generator.csproj" />
   </ItemGroup>
 
   <ItemGroup>
