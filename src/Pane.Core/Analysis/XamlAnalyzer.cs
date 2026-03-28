@@ -1,5 +1,6 @@
 using System.Reflection;
 using Pane.Parsing;
+using Pane.Resolution;
 using Pane.Verification;
 
 namespace Pane.Analysis;
@@ -30,6 +31,16 @@ public class XamlAnalyzerBuilder
     public XamlAnalyzerBuilder WithResources(string xamlFilePath)
     {
         _resourceXamlPaths.Add(xamlFilePath);
+        return this;
+    }
+
+    /// <summary>XAMLファイルからVM型を自動解決（DesignInstance → Convention の順）</summary>
+    public XamlAnalyzerBuilder ResolveViewModel(params Assembly[] searchAssemblies)
+    {
+        var xamlContent = File.ReadAllText(_xamlPath);
+        var xamlInfo = XamlFileInfo.FromString(xamlContent, _xamlPath);
+        var resolver = new DataContextResolver(searchAssemblies);
+        _viewModelType = resolver.Resolve(xamlInfo);
         return this;
     }
 
