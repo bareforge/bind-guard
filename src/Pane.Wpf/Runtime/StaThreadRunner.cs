@@ -5,6 +5,8 @@ namespace Pane.Wpf.Runtime;
 
 public static class StaThreadRunner
 {
+    private static readonly object AppLock = new();
+
     /// <summary>STAスレッド上でアクションを実行する</summary>
     public static T Run<T>(Func<T> action)
     {
@@ -15,8 +17,7 @@ public static class StaThreadRunner
         {
             try
             {
-                if (Application.Current is null)
-                    new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                EnsureWpfApplication();
 
                 result = action();
                 Dispatcher.CurrentDispatcher.InvokeShutdown();
@@ -40,4 +41,25 @@ public static class StaThreadRunner
 
     /// <summary>STAスレッド上でアクションを実行する（戻り値なし）</summary>
     public static void Run(Action action) => Run<object?>(() => { action(); return null; });
+
+    private static bool _appCreated;
+
+    private static void EnsureWpfApplication()
+    {
+        if (_appCreated || Application.Current is not null) return;
+        lock (AppLock)
+        {
+            if (_appCreated || Application.Current is not null) return;
+            try
+            {
+                new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                _appCreated = true;
+            }
+            catch (InvalidOperationException)
+            {
+                // Already created in another thread
+                _appCreated = true;
+            }
+        }
+    }
 }
