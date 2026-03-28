@@ -4,5 +4,14 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+
+    <!-- Version SSoT -->
+    <VersionPrefix>0.0.8</VersionPrefix>
+
+    <!-- NuGet パッケージ共通設定 -->
+    <Authors>pane contributors</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageTags>wpf;xaml;testing;binding;headless</PackageTags>
+    <RepositoryType>git</RepositoryType>
   </PropertyGroup>
 </Project>

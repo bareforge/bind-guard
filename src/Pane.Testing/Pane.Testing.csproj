@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <PackageId>Pane.Testing</PackageId>
+    <Description>WPF XAML binding testing framework. Includes static analysis (Mode 1) and runtime evaluation (Mode 2).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Pane.Core\Pane.Core.csproj" />
+    <ProjectReference Include="..\Pane.Wpf\Pane.Wpf.csproj" />
+    <ProjectReference Include="..\Pane.Xunit\Pane.Xunit.csproj" />
+  </ItemGroup>
+</Project>

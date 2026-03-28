@@ -2,6 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <RootNamespace>Pane</RootNamespace>
-    <Description>WPF XAML binding verification through static analysis</Description>
+    <PackageId>Pane.Core</PackageId>
+    <Description>XAML binding static analysis engine. Parses WPF XAML and verifies bindings against ViewModel types without WPF runtime.</Description>
   </PropertyGroup>
 </Project>

@@ -3,7 +3,8 @@
     <TargetFramework>net9.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <RootNamespace>Pane.Wpf</RootNamespace>
-    <Description>WPF runtime binding evaluation for Pane testing framework</Description>
+    <PackageId>Pane.Wpf</PackageId>
+    <Description>WPF runtime binding evaluation. Off-screen window approach for full binding verification.</Description>
   </PropertyGroup>
 
   <ItemGroup>
