@@ -17,6 +17,7 @@ public class PaneAssertBuilder
     private readonly List<string> _expectedConverters = new();
     private readonly List<Assembly> _converterAssemblies = new();
     private readonly List<string> _resourcePaths = new();
+    private readonly Dictionary<string, Type> _ancestorContexts = new();
 
     public PaneAssertBuilder(string xamlPath) => _xamlPath = xamlPath;
     public PaneAssertBuilder WithViewModel<T>() { _viewModelType = typeof(T); return this; }
@@ -57,6 +58,12 @@ public class PaneAssertBuilder
         return this;
     }
 
+    public PaneAssertBuilder WithAncestorContext<TAncestor, TViewModel>()
+    {
+        _ancestorContexts[typeof(TAncestor).Name] = typeof(TViewModel);
+        return this;
+    }
+
     public AnalysisReport Verify()
     {
         var builder = XamlAnalyzer.ForXaml(_xamlPath).WithViewModel(_viewModelType!);
@@ -66,6 +73,9 @@ public class PaneAssertBuilder
 
         foreach (var resPath in _resourcePaths)
             builder.WithResources(resPath);
+
+        foreach (var (ancestorType, vmType) in _ancestorContexts)
+            builder.WithAncestorContext(ancestorType, vmType);
 
         var report = builder.Analyze();
         if (!report.AllBindingsValid)

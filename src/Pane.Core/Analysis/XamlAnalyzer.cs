@@ -17,6 +17,7 @@ public class XamlAnalyzerBuilder
     private Type? _viewModelType;
     private readonly List<Assembly> _converterAssemblies = new();
     private readonly List<string> _resourceXamlPaths = new();
+    private readonly Dictionary<string, Type> _ancestorContexts = new();
 
     public XamlAnalyzerBuilder(string xamlPath) => _xamlPath = xamlPath;
     public XamlAnalyzerBuilder WithViewModel<T>() { _viewModelType = typeof(T); return this; }
@@ -31,6 +32,20 @@ public class XamlAnalyzerBuilder
     public XamlAnalyzerBuilder WithResources(string xamlFilePath)
     {
         _resourceXamlPaths.Add(xamlFilePath);
+        return this;
+    }
+
+    /// <summary>祖先要素のDataContext型を登録（RelativeSource AncestorType バインディングの検証用）</summary>
+    public XamlAnalyzerBuilder WithAncestorContext<TAncestor, TViewModel>()
+    {
+        _ancestorContexts[typeof(TAncestor).Name] = typeof(TViewModel);
+        return this;
+    }
+
+    /// <summary>祖先要素のDataContext型を登録（型名文字列版）</summary>
+    public XamlAnalyzerBuilder WithAncestorContext(string ancestorTypeName, Type viewModelType)
+    {
+        _ancestorContexts[ancestorTypeName] = viewModelType;
         return this;
     }
 
@@ -66,7 +81,7 @@ public class XamlAnalyzerBuilder
             }
         }
 
-        var results = verifier.VerifyAll(_viewModelType!, bindings, converterVerifier, resourceMap);
+        var results = verifier.VerifyAll(_viewModelType!, bindings, converterVerifier, resourceMap, _ancestorContexts);
         return new AnalysisReport(_xamlPath, _viewModelType!, bindings, results);
     }
 }

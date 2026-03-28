@@ -39,13 +39,32 @@ public class PropertyPathVerifier
         Type viewModelType,
         IEnumerable<BindingInfo> bindings,
         ConverterVerifier? converterVerifier = null,
-        XamlResourceMap? resourceMap = null)
+        XamlResourceMap? resourceMap = null,
+        Dictionary<string, Type>? ancestorContexts = null)
     {
         var results = new List<VerificationResult>();
         var commandVerifier = new CommandVerifier();
+        var ancestorVerifier = new AncestorBindingVerifier();
 
         foreach (var binding in bindings)
         {
+            // 祖先DataContextバインディングの検証
+            if (binding.IsAncestorDataContextBinding && ancestorContexts is not null)
+            {
+                var ancestorType = binding.RelativeSourceDetail!.AncestorType!;
+                if (ancestorContexts.TryGetValue(ancestorType, out var ancestorVmType))
+                {
+                    var result = ancestorVerifier.Verify(ancestorVmType, binding);
+                    results.Add(result with
+                    {
+                        SourceElement = binding.SourceElement,
+                        TargetProperty = binding.TargetProperty,
+                        LineNumber = binding.LineNumber,
+                    });
+                    continue;
+                }
+            }
+
             if (!binding.IsDataContextBinding)
             {
                 results.Add(new VerificationResult
@@ -61,17 +80,17 @@ public class PropertyPathVerifier
             }
 
             // コマンドバインディングは専用検証
-            VerificationResult result;
+            VerificationResult verifyResult;
             if (binding.TargetProperty is "Command")
             {
-                result = commandVerifier.VerifyCommand(viewModelType, binding.Path);
+                verifyResult = commandVerifier.VerifyCommand(viewModelType, binding.Path);
             }
             else
             {
-                result = Verify(viewModelType, binding.Path);
+                verifyResult = Verify(viewModelType, binding.Path);
             }
 
-            results.Add(result with
+            results.Add(verifyResult with
             {
                 SourceElement = binding.SourceElement,
                 TargetProperty = binding.TargetProperty,

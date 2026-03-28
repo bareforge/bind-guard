@@ -1,5 +1,13 @@
 namespace Pane.Parsing;
 
+/// <summary>RelativeSource の詳細情報</summary>
+public record RelativeSourceInfo
+{
+    public string? AncestorType { get; init; }
+    public int AncestorLevel { get; init; } = 1;
+    public string? Mode { get; init; }
+}
+
 /// <summary>XAMLから抽出されたバインディング情報</summary>
 public record BindingInfo
 {
@@ -15,8 +23,14 @@ public record BindingInfo
     /// <summary>ElementName参照</summary>
     public string? ElementName { get; init; }
 
-    /// <summary>RelativeSource指定</summary>
+    /// <summary>RelativeSource指定（生文字列）</summary>
     public string? RelativeSource { get; init; }
+
+    /// <summary>RelativeSource のパース済み情報</summary>
+    public RelativeSourceInfo? RelativeSourceDetail { get; init; }
+
+    /// <summary>TemplateBinding か</summary>
+    public bool IsTemplateBinding { get; init; }
 
     /// <summary>XAML内での出現位置（デバッグ用）</summary>
     public required string SourceElement { get; init; }
@@ -27,6 +41,12 @@ public record BindingInfo
     /// <summary>行番号（概算）</summary>
     public int LineNumber { get; init; }
 
-    /// <summary>DataContextバインディングか（RelativeSource/ElementNameなし）</summary>
-    public bool IsDataContextBinding => ElementName is null && RelativeSource is null;
+    /// <summary>DataContextバインディングか（RelativeSource/ElementName/TemplateBindingなし）</summary>
+    public bool IsDataContextBinding =>
+        ElementName is null && RelativeSource is null && !IsTemplateBinding;
+
+    /// <summary>祖先のDataContextへのバインディングか（RelativeSource AncestorType + DataContext.* パス）</summary>
+    public bool IsAncestorDataContextBinding =>
+        RelativeSourceDetail?.AncestorType is not null
+        && Path.StartsWith("DataContext.", StringComparison.Ordinal);
 }

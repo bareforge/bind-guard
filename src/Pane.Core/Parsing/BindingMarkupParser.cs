@@ -68,6 +68,7 @@ public static class BindingMarkupParser
             Mode = mode,
             ElementName = elementName,
             RelativeSource = relativeSource,
+            RelativeSourceDetail = relativeSource is not null ? ParseRelativeSource(relativeSource) : null,
             SourceElement = "",
             TargetProperty = "",
         };
@@ -101,6 +102,86 @@ public static class BindingMarkupParser
             parts.Add(input[start..]);
 
         return parts;
+    }
+
+    /// <summary>{TemplateBinding ...} をパースしてBindingInfoを返す</summary>
+    public static BindingInfo ParseTemplateBinding(string markup)
+    {
+        var inner = markup.Trim();
+        if (inner.StartsWith("{TemplateBinding", StringComparison.Ordinal))
+            inner = inner["{TemplateBinding".Length..];
+        if (inner.EndsWith('}'))
+            inner = inner[..^1];
+        inner = inner.Trim();
+
+        return new BindingInfo
+        {
+            Path = inner,
+            IsTemplateBinding = true,
+            SourceElement = "",
+            TargetProperty = "",
+        };
+    }
+
+    /// <summary>{RelativeSource ...} をパースしてRelativeSourceInfoを返す</summary>
+    private static RelativeSourceInfo ParseRelativeSource(string raw)
+    {
+        // raw is like "{RelativeSource AncestorType=UserControl}" or "{RelativeSource Self}"
+        var inner = raw.Trim();
+        if (inner.StartsWith("{RelativeSource", StringComparison.Ordinal))
+            inner = inner["{RelativeSource".Length..];
+        if (inner.EndsWith('}'))
+            inner = inner[..^1];
+        inner = inner.Trim();
+
+        string? ancestorType = null;
+        int ancestorLevel = 1;
+        string? mode = null;
+
+        // Check for simple mode keywords (Self, TemplatedParent, FindAncestor, PreviousData)
+        if (!inner.Contains('='))
+        {
+            mode = inner;
+            return new RelativeSourceInfo { Mode = mode, AncestorLevel = ancestorLevel };
+        }
+
+        // Parse key=value pairs
+        var parts = inner.Split(',');
+        foreach (var part in parts)
+        {
+            var trimmed = part.Trim();
+            var eqIndex = trimmed.IndexOf('=');
+            if (eqIndex < 0)
+            {
+                if (string.IsNullOrWhiteSpace(mode))
+                    mode = trimmed;
+                continue;
+            }
+
+            var key = trimmed[..eqIndex].Trim();
+            var value = trimmed[(eqIndex + 1)..].Trim();
+
+            switch (key)
+            {
+                case "AncestorType":
+                    ancestorType = value;
+                    mode ??= "FindAncestor";
+                    break;
+                case "AncestorLevel":
+                    int.TryParse(value, out ancestorLevel);
+                    break;
+                case "Mode":
+                    mode = value;
+                    break;
+            }
+        }
+
+        return new RelativeSourceInfo
+        {
+            AncestorType = ancestorType,
+            AncestorLevel = ancestorLevel,
+            Mode = mode,
+        };
     }
 
     /// <summary>{StaticResource Foo} からリソースキーを抽出</summary>
