@@ -17,6 +17,8 @@ public class ProjectAnalyzerBuilder
     private readonly string _projectDir;
     private readonly List<Assembly> _assemblies = new();
     private Dictionary<string, Type>? _explicitMappings;
+    private bool _verifyConverters;
+    private readonly List<string> _additionalResourcePaths = new();
 
     public ProjectAnalyzerBuilder(string projectDir) => _projectDir = projectDir;
 
@@ -32,12 +34,46 @@ public class ProjectAnalyzerBuilder
         return this;
     }
 
+    /// <summary>コンバーター検証を有効にする</summary>
+    public ProjectAnalyzerBuilder WithConverterVerification()
+    {
+        _verifyConverters = true;
+        return this;
+    }
+
+    /// <summary>追加のリソースファイルパス（App.xaml等）を指定</summary>
+    public ProjectAnalyzerBuilder WithResourceFile(string xamlFilePath)
+    {
+        _additionalResourcePaths.Add(xamlFilePath);
+        return this;
+    }
+
     public ProjectAnalysisReport AnalyzeAll()
     {
         var xamlFiles = Directory.GetFiles(_projectDir, "*.xaml", SearchOption.AllDirectories);
         var resolver = new DataContextResolver(_assemblies);
         if (_explicitMappings is not null)
             resolver.WithExplicitMappings(_explicitMappings);
+
+        // コンバーター検証用: プロジェクト全体のリソースマップを構築
+        ConverterVerifier? converterVerifier = null;
+        XamlResourceMap? projectResourceMap = null;
+        if (_verifyConverters)
+        {
+            converterVerifier = new ConverterVerifier(_assemblies);
+            // プロジェクトディレクトリからApp.xaml等を自動取得
+            projectResourceMap = XamlResourceMap.FromProject(_projectDir);
+            // 追加リソースファイルをマージ
+            foreach (var resPath in _additionalResourcePaths)
+            {
+                try
+                {
+                    var additional = XamlResourceMap.FromXamlWithMergedDictionaries(resPath);
+                    projectResourceMap = projectResourceMap.Merge(additional);
+                }
+                catch { /* パース失敗は無視 */ }
+            }
+        }
 
         var reports = new List<AnalysisReport>();
         var unresolved = new List<string>();
@@ -62,8 +98,17 @@ public class ProjectAnalyzerBuilder
                 var xamlContent = File.ReadAllText(xamlFile);
                 var extractor = new XamlBindingExtractor();
                 var bindings = extractor.ExtractFromString(xamlContent);
+
+                // コンバーター検証時はXAMLローカルリソースもマージ
+                XamlResourceMap? combinedResourceMap = null;
+                if (_verifyConverters && converterVerifier is not null && projectResourceMap is not null)
+                {
+                    var localMap = XamlResourceMap.FromXaml(xamlContent);
+                    combinedResourceMap = projectResourceMap.Merge(localMap);
+                }
+
                 var verifier = new PropertyPathVerifier();
-                var results = verifier.VerifyAll(vmType, bindings);
+                var results = verifier.VerifyAll(vmType, bindings, converterVerifier, combinedResourceMap);
                 reports.Add(new AnalysisReport(xamlFile, vmType, bindings, results));
             }
             catch (Exception)

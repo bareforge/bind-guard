@@ -41,15 +41,8 @@ public class XamlResourceMap
             if (!element.Name.LocalName.EndsWith(".Resources", StringComparison.Ordinal))
                 continue;
 
-            foreach (var child in element.Elements())
-            {
-                var keyAttr = child.Attribute(XNs + "Key");
-                if (keyAttr is null) continue;
-
-                var typeName = ResolveClrTypeName(child);
-                if (typeName is not null)
-                    resources[keyAttr.Value] = typeName;
-            }
+            // *.Resources の直接の子、またはネストされた ResourceDictionary の子を探す
+            CollectKeyedResources(element, resources);
         }
 
         return new XamlResourceMap(resources);
@@ -62,6 +55,112 @@ public class XamlResourceMap
         foreach (var kvp in other.Resources)
             merged[kvp.Key] = kvp.Value;
         return new XamlResourceMap(merged);
+    }
+
+    /// <summary>
+    /// XAMLファイルからMergedDictionariesを再帰的に解決してリソースマップを構築する。
+    /// App.xaml等のルートファイルを起点に、参照されているResourceDictionaryも辿る。
+    /// </summary>
+    public static XamlResourceMap FromXamlWithMergedDictionaries(string xamlFilePath)
+    {
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return FromXamlRecursive(xamlFilePath, visited);
+    }
+
+    /// <summary>
+    /// プロジェクトディレクトリ内のApp.xaml + 全ResourceDictionary XAMLからリソースマップを構築。
+    /// </summary>
+    public static XamlResourceMap FromProject(string projectDirectory)
+    {
+        var map = new XamlResourceMap(new Dictionary<string, string>(StringComparer.Ordinal));
+
+        // App.xaml を探す
+        var appXaml = Directory.GetFiles(projectDirectory, "App.xaml", SearchOption.TopDirectoryOnly)
+            .FirstOrDefault();
+        if (appXaml is not null)
+        {
+            var appMap = FromXamlWithMergedDictionaries(appXaml);
+            map = map.Merge(appMap);
+        }
+
+        // Themes/Generic.xaml を探す
+        var genericXaml = Directory.GetFiles(projectDirectory, "Generic.xaml", SearchOption.AllDirectories)
+            .FirstOrDefault();
+        if (genericXaml is not null)
+        {
+            try
+            {
+                var genericMap = FromXamlWithMergedDictionaries(genericXaml);
+                map = map.Merge(genericMap);
+            }
+            catch { /* パース失敗は無視 */ }
+        }
+
+        return map;
+    }
+
+    private static XamlResourceMap FromXamlRecursive(string xamlFilePath, HashSet<string> visited)
+    {
+        var fullPath = Path.GetFullPath(xamlFilePath);
+        if (!visited.Add(fullPath) || !File.Exists(fullPath))
+            return new XamlResourceMap(new Dictionary<string, string>(StringComparer.Ordinal));
+
+        var content = File.ReadAllText(fullPath);
+        var map = FromXaml(content);
+
+        // MergedDictionaries の Source 属性を辿る
+        try
+        {
+            var doc = XDocument.Parse(content);
+            var wpfNs = (XNamespace)"http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+
+            foreach (var element in doc.Descendants())
+            {
+                if (element.Name.LocalName != "ResourceDictionary")
+                    continue;
+
+                var source = element.Attribute("Source")?.Value;
+                if (source is null)
+                    continue;
+
+                // pack://application URIはスキップ（外部アセンブリのリソース）
+                if (source.StartsWith("pack://", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                // 相対パスをXAMLファイルの位置から解決
+                var baseDir = Path.GetDirectoryName(fullPath) ?? ".";
+                var resolvedPath = Path.GetFullPath(Path.Combine(baseDir, source));
+
+                var childMap = FromXamlRecursive(resolvedPath, visited);
+                map = map.Merge(childMap);
+            }
+        }
+        catch { /* パース失敗は無視 */ }
+
+        return map;
+    }
+
+    /// <summary>要素の子（ResourceDictionaryネストを辿る）からx:Key付きリソースを収集</summary>
+    private static void CollectKeyedResources(XElement container, Dictionary<string, string> resources)
+    {
+        foreach (var child in container.Elements())
+        {
+            var keyAttr = child.Attribute(XNs + "Key");
+            if (keyAttr is not null)
+            {
+                var typeName = ResolveClrTypeName(child);
+                if (typeName is not null)
+                    resources[keyAttr.Value] = typeName;
+                continue;
+            }
+
+            // ResourceDictionary 要素（x:Key なし）はネストを辿る
+            if (child.Name.LocalName == "ResourceDictionary"
+                || child.Name.LocalName.EndsWith(".MergedDictionaries", StringComparison.Ordinal))
+            {
+                CollectKeyedResources(child, resources);
+            }
+        }
     }
 
     /// <summary>XML要素からCLR完全修飾型名を解決</summary>
