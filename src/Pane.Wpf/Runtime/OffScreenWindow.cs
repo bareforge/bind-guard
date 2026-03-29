@@ -83,25 +83,40 @@ public class OffScreenWindow : IDisposable
             while (localValueEnumerator.MoveNext())
             {
                 var entry = localValueEnumerator.Current;
-                if (entry.Value is not BindingExpression expr) continue;
-                if (expr.HasError || expr.Status == BindingStatus.PathError
-                    || expr.Status == BindingStatus.UpdateTargetError
-                    || expr.Status == BindingStatus.UpdateSourceError)
+
+                if (entry.Value is BindingExpression expr)
                 {
-                    var error = new BindingError
-                    {
-                        RawMessage = expr.ValidationError?.ErrorContent?.ToString()
-                            ?? $"Binding {expr.Status} on path '{expr.ParentBinding.Path.Path}'",
-                        PropertyPath = expr.ParentBinding.Path.Path,
-                        Severity = System.Diagnostics.TraceEventType.Error,
-                    };
-                    _collector.AddError(error);
+                    CheckBindingExpression(expr);
+                }
+                else if (entry.Value?.GetType().Name == "MultiBindingExpression"
+                         && entry.Value is MultiBindingExpression multiExpr)
+                {
+                    foreach (var inner in multiExpr.BindingExpressions.OfType<BindingExpression>())
+                        CheckBindingExpression(inner);
                 }
             }
 
             var childCount = VisualTreeHelper.GetChildrenCount(obj);
             for (var i = 0; i < childCount; i++)
                 queue.Enqueue(VisualTreeHelper.GetChild(obj, i));
+        }
+    }
+
+    private void CheckBindingExpression(BindingExpression expr)
+    {
+        if (expr.HasError || expr.Status == BindingStatus.PathError
+            || expr.Status == BindingStatus.UpdateTargetError
+            || expr.Status == BindingStatus.UpdateSourceError)
+        {
+            var path = expr.ParentBinding?.Path?.Path ?? "(self)";
+            var error = new BindingError
+            {
+                RawMessage = expr.ValidationError?.ErrorContent?.ToString()
+                    ?? $"Binding {expr.Status} on path '{path}'",
+                PropertyPath = path,
+                Severity = System.Diagnostics.TraceEventType.Error,
+            };
+            _collector.AddError(error);
         }
     }
 

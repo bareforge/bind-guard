@@ -5,9 +5,11 @@ namespace Pane.Wpf.Runtime;
 public class BindingErrorCollector : TraceListener
 {
     private readonly List<BindingError> _errors = new();
+    private SourceLevels _originalLevel;
 
     public void Start()
     {
+        _originalLevel = PresentationTraceSources.DataBindingSource.Switch.Level;
         PresentationTraceSources.DataBindingSource.Listeners.Add(this);
         PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.All;
     }
@@ -15,6 +17,7 @@ public class BindingErrorCollector : TraceListener
     public void Stop()
     {
         PresentationTraceSources.DataBindingSource.Listeners.Remove(this);
+        PresentationTraceSources.DataBindingSource.Switch.Level = _originalLevel;
     }
 
     public override void Write(string? message) { }
@@ -45,7 +48,7 @@ public class BindingErrorCollector : TraceListener
     public override void TraceData(TraceEventCache? eventCache, string source,
         TraceEventType eventType, int id, object? data)
     {
-        if (data is not null)
+        if (data is not null && eventType is TraceEventType.Error or TraceEventType.Warning or TraceEventType.Critical)
             _errors.Add(BindingError.Parse(data.ToString()!));
     }
 

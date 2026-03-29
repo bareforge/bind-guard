@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -11,7 +12,7 @@ public static class StaThreadRunner
     public static T Run<T>(Func<T> action)
     {
         T result = default!;
-        Exception? exception = null;
+        ExceptionDispatchInfo? capturedException = null;
 
         var thread = new Thread(() =>
         {
@@ -24,7 +25,7 @@ public static class StaThreadRunner
             }
             catch (Exception ex)
             {
-                exception = ex;
+                capturedException = ExceptionDispatchInfo.Capture(ex);
                 Dispatcher.CurrentDispatcher.InvokeShutdown();
             }
         });
@@ -33,8 +34,7 @@ public static class StaThreadRunner
         thread.Start();
         thread.Join();
 
-        if (exception is not null)
-            throw new AggregateException(exception);
+        capturedException?.Throw();
 
         return result;
     }
