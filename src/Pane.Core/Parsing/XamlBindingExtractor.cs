@@ -41,6 +41,14 @@ public class XamlBindingExtractor
                     : parentName;
                 var sourceElem = element.Parent?.Parent?.Name.LocalName ?? parentName;
 
+                // RelativeSourceDetail をパース
+                RelativeSourceInfo? relativeSourceDetail = null;
+                if (relativeSourceAttr?.Value is not null)
+                {
+                    var tempParsed = BindingMarkupParser.Parse($"{{Binding RelativeSource={relativeSourceAttr.Value}}}");
+                    relativeSourceDetail = tempParsed.RelativeSourceDetail;
+                }
+
                 bindings.Add(new BindingInfo
                 {
                     Path = pathAttr?.Value ?? "",
@@ -48,6 +56,7 @@ public class XamlBindingExtractor
                     Mode = modeAttr?.Value,
                     ElementName = elementNameAttr?.Value,
                     RelativeSource = relativeSourceAttr?.Value,
+                    RelativeSourceDetail = relativeSourceDetail,
                     SourceElement = sourceElem,
                     TargetProperty = targetProp,
                     LineNumber = lineInfo.HasLineInfo() ? lineInfo.LineNumber : 0,
@@ -74,6 +83,31 @@ public class XamlBindingExtractor
                         ? elementName.Split('.').Last()
                         : element.Parent?.Name.LocalName ?? "";
 
+                    // RelativeSourceDetail をパース
+                    RelativeSourceInfo? relativeSourceDetail = null;
+                    if (relativeSourceAttr?.Value is not null)
+                    {
+                        var tempParsed = BindingMarkupParser.Parse($"{{Binding RelativeSource={relativeSourceAttr.Value}}}");
+                        relativeSourceDetail = tempParsed.RelativeSourceDetail;
+                    }
+
+                    // TargetProperty: MultiBindingの親の添付プロパティ構文から推定
+                    string targetProp;
+                    if (elementName.Contains('.'))
+                    {
+                        // e.g. "Button.Command" or "TextBlock.Text"
+                        targetProp = elementName.Split('.').Last();
+                    }
+                    else if (element.Parent?.Name.LocalName is { } grandParentName && grandParentName.Contains('.'))
+                    {
+                        // MultiBinding が添付プロパティ要素の子の場合
+                        targetProp = grandParentName.Split('.').Last();
+                    }
+                    else
+                    {
+                        targetProp = "MultiBinding";
+                    }
+
                     bindings.Add(new BindingInfo
                     {
                         Path = pathAttr?.Value ?? "",
@@ -81,8 +115,9 @@ public class XamlBindingExtractor
                         Mode = modeAttr?.Value,
                         ElementName = elementNameAttr?.Value,
                         RelativeSource = relativeSourceAttr?.Value,
+                        RelativeSourceDetail = relativeSourceDetail,
                         SourceElement = parentProp,
-                        TargetProperty = "MultiBinding",
+                        TargetProperty = targetProp,
                         LineNumber = childLineInfo.HasLineInfo() ? childLineInfo.LineNumber : 0,
                     });
                 }

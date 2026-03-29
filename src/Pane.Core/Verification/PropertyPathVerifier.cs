@@ -59,10 +59,24 @@ public class PropertyPathVerifier
         foreach (var binding in bindings)
         {
             // 祖先DataContextバインディングの検証
+            // TODO: AncestorLevel は現在考慮されていない。同じ AncestorType に対して
+            // 異なるレベルで異なる ViewModel を登録する仕組みが必要だが、複雑なため未実装。
             if (binding.IsAncestorDataContextBinding && ancestorContexts is not null)
             {
                 var ancestorType = binding.RelativeSourceDetail!.AncestorType!;
-                if (ancestorContexts.TryGetValue(ancestorType, out var ancestorVmType))
+                if (!ancestorContexts.TryGetValue(ancestorType, out var ancestorVmType))
+                {
+                    // Normalize: try matching just the last segment after ':' or '.'
+                    // so that "local:UserControl" or "System.Windows.Controls.UserControl" matches "UserControl"
+                    var normalized = ancestorType;
+                    if (normalized.Contains(':'))
+                        normalized = normalized[(normalized.LastIndexOf(':') + 1)..];
+                    if (normalized.Contains('.'))
+                        normalized = normalized[(normalized.LastIndexOf('.') + 1)..];
+
+                    ancestorContexts.TryGetValue(normalized, out ancestorVmType);
+                }
+                if (ancestorVmType is not null)
                 {
                     var result = ancestorVerifier.Verify(ancestorVmType, binding);
                     results.Add(result with

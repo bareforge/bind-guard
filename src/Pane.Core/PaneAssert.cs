@@ -66,6 +66,12 @@ public class PaneAssertBuilder
         return this;
     }
 
+    public PaneAssertBuilder WithAncestorContext(string ancestorTypeName, Type viewModelType)
+    {
+        _ancestorContexts[ancestorTypeName] = viewModelType;
+        return this;
+    }
+
     public AnalysisReport Verify()
     {
         if (_viewModelType is null)
