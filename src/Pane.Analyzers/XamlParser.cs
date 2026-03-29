@@ -38,7 +38,10 @@ internal static class XamlParser
 
                 var lineInfo = (IXmlLineInfo)attr;
                 var lineNumber = lineInfo.HasLineInfo() ? lineInfo.LineNumber : 0;
-                var columnNumber = lineInfo.HasLineInfo() ? lineInfo.LinePosition : 0;
+                // LinePosition points to the attribute name start; offset past 'Name="' to the binding expression
+                var columnNumber = lineInfo.HasLineInfo()
+                    ? lineInfo.LinePosition + attr.Name.LocalName.Length + 2  // +2 for '="'
+                    : 0;
 
                 var isNonVm = IsInsideNonVmContext(element);
                 string? dataTemplateDataType = null;
@@ -69,7 +72,7 @@ internal static class XamlParser
         return bindings;
     }
 
-    /// <summary>Finds the DataType attribute on the nearest DataTemplate ancestor.</summary>
+    /// <summary>Finds the DataType attribute on the nearest DataTemplate ancestor and resolves the prefix using in-scope namespaces.</summary>
     private static string? FindDataTemplateDataType(XElement element)
     {
         var current = element;
@@ -80,11 +83,68 @@ internal static class XamlParser
             {
                 var dataTypeAttr = current.Attribute("DataType");
                 if (dataTypeAttr != null)
-                    return dataTypeAttr.Value;
+                {
+                    // Resolve the DataType prefix using in-scope namespaces from the DataTemplate element
+                    return ResolveDataTypePrefix(dataTypeAttr.Value, current);
+                }
             }
             current = current.Parent;
         }
         return null;
+    }
+
+    /// <summary>
+    /// Resolves a DataType value by replacing the xmlns prefix with a clr-namespace prefix
+    /// using in-scope namespace declarations from the element (walking ancestors).
+    /// This ensures namespaces declared on non-root elements are also found.
+    /// </summary>
+    private static string ResolveDataTypePrefix(string dataTypeValue, XElement contextElement)
+    {
+        var value = dataTypeValue.Trim();
+
+        // Strip {x:Type ...} wrapper to get the inner type reference
+        string typeRef;
+        if (value.StartsWith("{", StringComparison.Ordinal))
+        {
+            var inner = value.TrimStart('{').TrimEnd('}').Trim();
+            var spaceIdx = inner.IndexOf(' ');
+            if (spaceIdx >= 0)
+                typeRef = inner.Substring(spaceIdx + 1).Trim();
+            else
+                return dataTypeValue; // Can't parse, return as-is
+        }
+        else
+        {
+            typeRef = value;
+        }
+
+        // typeRef is now "prefix:TypeName" or just "TypeName"
+        var colonIdx = typeRef.IndexOf(':');
+        if (colonIdx < 0)
+            return dataTypeValue; // No prefix, return as-is
+
+        var prefix = typeRef.Substring(0, colonIdx);
+        var typeName = typeRef.Substring(colonIdx + 1);
+
+        // Use XElement.GetNamespaceOfPrefix to walk up ancestors and find the namespace declaration
+        var ns = contextElement.GetNamespaceOfPrefix(prefix);
+        if (ns == null)
+            return dataTypeValue; // Prefix not resolved, return as-is
+
+        var nsValue = ns.NamespaceName;
+        if (nsValue.StartsWith("clr-namespace:", StringComparison.Ordinal))
+        {
+            var clrNs = nsValue.Substring("clr-namespace:".Length);
+            var semiIndex = clrNs.IndexOf(';');
+            if (semiIndex >= 0)
+                clrNs = clrNs.Substring(0, semiIndex);
+
+            // Return as a synthetic "resolved:Namespace.TypeName" form
+            // that ResolveDataType can handle
+            return "resolved:" + clrNs + "." + typeName;
+        }
+
+        return dataTypeValue; // Not a clr-namespace, return as-is
     }
 
     /// <summary>Extracts xmlns prefix-to-clr-namespace mappings from XAML content.</summary>

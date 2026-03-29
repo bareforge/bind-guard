@@ -63,7 +63,7 @@ public class XamlParserTests
         var bindings = XamlParser.ExtractBindings(xaml);
         Assert.Single(bindings);
         Assert.Equal("FileName", bindings[0].Path);
-        Assert.Equal("{x:Type local:RecipeFileItem}", bindings[0].DataTemplateDataType);
+        Assert.Equal("resolved:MyApp.Models.RecipeFileItem", bindings[0].DataTemplateDataType);
         Assert.True(bindings[0].IsRootVmTarget, "Should be root VM target when DataType is present");
     }
 

@@ -186,7 +186,7 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
             {
                 var loc = CreateLocation(file, sourceText, 1, 1, 0);
                 context.ReportDiagnostic(Diagnostic.Create(UnresolvedVm, loc, vmName));
-                return;
+                // Don't return early — DataTemplate DataType bindings can still be verified
             }
         }
 
@@ -218,6 +218,10 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
                 context.ReportDiagnostic(Diagnostic.Create(SkippedBinding, loc, binding.Path, "non-VM"));
                 continue;
             }
+
+            // Root VM bindings require a resolved VM type
+            if (vmType == null)
+                continue;
 
             VerifyBinding(context, binding, vmType, loc);
             VerifyConverter(context, binding, resourceKeys, loc);
@@ -332,6 +336,13 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
         Compilation compilation)
     {
         var value = dataTypeValue.Trim();
+
+        // Handle pre-resolved form from XamlParser: "resolved:Namespace.TypeName"
+        if (value.StartsWith("resolved:", StringComparison.Ordinal))
+        {
+            var resolvedName = value.Substring("resolved:".Length);
+            return compilation.GetTypeByMetadataName(resolvedName);
+        }
 
         // Strip {x:Type ...} wrapper
         if (value.StartsWith("{", StringComparison.Ordinal))

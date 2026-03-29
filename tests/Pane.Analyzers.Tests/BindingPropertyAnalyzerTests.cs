@@ -297,6 +297,84 @@ namespace MyApp.ViewModels
         Assert.Contains(diagnostics, d => d.Id == "PANE001" && d.GetMessage().Contains("_backingField"));
     }
 
+    [Fact]
+    public async Task DataTemplateDataType_VerifiedByFullPipeline()
+    {
+        var cs = @"
+namespace MyApp.ViewModels
+{
+    public class MainViewModel
+    {
+        public string Title { get; set; }
+    }
+}
+namespace MyApp.Models
+{
+    public class ItemModel
+    {
+        public string ItemName { get; set; }
+    }
+}";
+
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
+  xmlns:models=""clr-namespace:MyApp.Models"">
+  <StackPanel>
+    <TextBlock Text=""{Binding Title}"" />
+    <DataTemplate DataType=""{x:Type models:ItemModel}"">
+      <TextBlock Text=""{Binding ItemName}"" />
+    </DataTemplate>
+    <DataTemplate DataType=""{x:Type models:ItemModel}"">
+      <TextBlock Text=""{Binding NonExistentProp}"" />
+    </DataTemplate>
+  </StackPanel>
+</Window>";
+
+        var diagnostics = await RunAnalyzerAsync(cs, xaml);
+
+        // Valid root VM binding — no error
+        Assert.DoesNotContain(diagnostics, d => d.Id == "PANE001" && d.GetMessage().Contains("Title"));
+
+        // Valid DataTemplate DataType binding — no error
+        Assert.DoesNotContain(diagnostics, d => d.Id == "PANE001" && d.GetMessage().Contains("ItemName"));
+
+        // Invalid DataTemplate DataType binding — PANE001 reported
+        Assert.Contains(diagnostics, d => d.Id == "PANE001" && d.GetMessage().Contains("NonExistentProp"));
+        Assert.Contains(diagnostics, d => d.Id == "PANE001" && d.GetMessage().Contains("ItemModel"));
+    }
+
+    [Fact]
+    public async Task DataTemplateDataType_VerifiedEvenWithoutRootVm()
+    {
+        // No matching ViewModel for the view — but DataTemplate DataType bindings should still be verified
+        var cs = @"
+namespace MyApp.Models
+{
+    public class ItemModel
+    {
+        public string ItemName { get; set; }
+    }
+}";
+
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
+  xmlns:models=""clr-namespace:MyApp.Models"">
+  <DataTemplate DataType=""{x:Type models:ItemModel}"">
+    <TextBlock Text=""{Binding NonExistentProp}"" />
+  </DataTemplate>
+</Window>";
+
+        var diagnostics = await RunAnalyzerAsync(cs, xaml);
+
+        // PANE004 should still be reported for unresolved root VM
+        Assert.Contains(diagnostics, d => d.Id == "PANE004");
+
+        // But DataTemplate DataType binding should still be verified — PANE001 for invalid prop
+        Assert.Contains(diagnostics, d => d.Id == "PANE001" && d.GetMessage().Contains("NonExistentProp"));
+    }
+
     /// <summary>In-memory AdditionalText implementation for testing.</summary>
     private sealed class InMemoryAdditionalText : AdditionalText
     {
