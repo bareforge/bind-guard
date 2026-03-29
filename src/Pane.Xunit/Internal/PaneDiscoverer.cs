@@ -15,6 +15,28 @@ public class PaneFactDiscoverer : IXunitTestCaseDiscoverer
         ITestMethod testMethod,
         IAttributeInfo factAttribute)
     {
+        var skipReason = factAttribute.GetNamedArgument<string>("Skip");
+        if (skipReason is not null)
+        {
+            yield return new XunitTestCase(
+                _diagnosticMessageSink,
+                discoveryOptions.MethodDisplayOrDefault(),
+                discoveryOptions.MethodDisplayOptionsOrDefault(),
+                testMethod);
+            yield break;
+        }
+
+        if (testMethod.Method.GetParameters().Any())
+        {
+            yield return new ExecutionErrorTestCase(
+                _diagnosticMessageSink,
+                discoveryOptions.MethodDisplayOrDefault(),
+                discoveryOptions.MethodDisplayOptionsOrDefault(),
+                testMethod,
+                "[PaneFact] methods are not allowed to have parameters.");
+            yield break;
+        }
+
         yield return new PaneTestCase(
             _diagnosticMessageSink,
             discoveryOptions.MethodDisplayOrDefault(),
@@ -40,5 +62,17 @@ public class PaneTheoryDiscoverer : TheoryDiscoverer
             discoveryOptions.MethodDisplayOptionsOrDefault(),
             testMethod,
             dataRow);
+    }
+
+    protected override IEnumerable<IXunitTestCase> CreateTestCasesForTheory(
+        ITestFrameworkDiscoveryOptions discoveryOptions,
+        ITestMethod testMethod,
+        IAttributeInfo theoryAttribute)
+    {
+        yield return new PaneTestCase(
+            DiagnosticMessageSink,
+            discoveryOptions.MethodDisplayOrDefault(),
+            discoveryOptions.MethodDisplayOptionsOrDefault(),
+            testMethod);
     }
 }

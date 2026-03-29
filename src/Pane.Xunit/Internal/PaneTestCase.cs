@@ -3,6 +3,12 @@ using System.Windows.Threading;
 using Xunit.Abstractions;
 using Xunit.Sdk;
 
+// NOTE: The WPF Application instance is created on whichever STA thread runs
+// first; that thread may exit after the test completes, leaving Application
+// with a dead Dispatcher. A proper fix would require a dedicated, long-lived
+// UI thread, but the try-catch in EnsureWpfApplication handles the practical
+// failure case for now.
+
 namespace Pane.Xunit.Internal;
 
 public class PaneTestCase : XunitTestCase
@@ -36,6 +42,11 @@ public class PaneTestCase : XunitTestCase
             try
             {
                 EnsureWpfApplication();
+
+                // Set a DispatcherSynchronizationContext so that async
+                // continuations after 'await' return to this STA thread.
+                SynchronizationContext.SetSynchronizationContext(
+                    new DispatcherSynchronizationContext());
 
                 var task = base.RunAsync(
                     diagnosticMessageSink, messageBus,
