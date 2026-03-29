@@ -84,8 +84,8 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
     {
         var additionalFiles = context.Options.AdditionalFiles;
 
-        // Build resource key set from App.xaml (if present among additional files)
-        var resourceKeys = BuildResourceKeySet(additionalFiles, context.CancellationToken);
+        // Build global resource key set from App.xaml (if present among additional files)
+        var resourceInfo = BuildGlobalResourceInfo(additionalFiles, context.CancellationToken);
 
         foreach (var file in additionalFiles)
         {
@@ -97,28 +97,54 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
                 continue;
 
             var xamlContent = sourceText.ToString();
-            AnalyzeXamlFile(context, file, sourceText, xamlContent, resourceKeys);
+
+            // Build per-file local resource keys
+            var localKeys = new HashSet<string>(StringComparer.Ordinal);
+            if (!IsAppXaml(file.Path))
+            {
+                try
+                {
+                    foreach (var key in XamlParser.ExtractResourceKeys(xamlContent))
+                        localKeys.Add(key);
+                }
+                catch
+                {
+                    // Malformed XAML — skip local key extraction
+                }
+            }
+
+            AnalyzeXamlFile(context, file, sourceText, xamlContent, resourceInfo, localKeys);
         }
     }
 
     /// <summary>
-    /// Builds a set of resource keys from App.xaml and any ResourceDictionary XAML files
-    /// found in additional files.
+    /// Tracks whether App.xaml was found and the global resource keys extracted from it.
     /// </summary>
-    private static HashSet<string> BuildResourceKeySet(
+    private sealed class ResourceInfo
+    {
+        public bool AppXamlFound { get; set; }
+        public HashSet<string> GlobalKeys { get; } = new HashSet<string>(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Builds global resource info from App.xaml (if present among additional files).
+    /// Only App.xaml contributes to the global resource key set.
+    /// </summary>
+    private static ResourceInfo BuildGlobalResourceInfo(
         ImmutableArray<AdditionalText> additionalFiles,
         System.Threading.CancellationToken cancellationToken)
     {
-        var keys = new HashSet<string>(StringComparer.Ordinal);
+        var info = new ResourceInfo();
 
         foreach (var file in additionalFiles)
         {
             if (!file.Path.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            // Parse App.xaml and ResourceDictionary files for resource keys
-            var fileName = System.IO.Path.GetFileName(file.Path);
-            var isAppXaml = fileName.Equals("App.xaml", StringComparison.OrdinalIgnoreCase);
+            if (!IsAppXaml(file.Path))
+                continue;
+
+            info.AppXamlFound = true;
 
             var sourceText = file.GetText(cancellationToken);
             if (sourceText == null)
@@ -130,16 +156,21 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
             {
                 var extractedKeys = XamlParser.ExtractResourceKeys(content);
                 foreach (var key in extractedKeys)
-                    keys.Add(key);
+                    info.GlobalKeys.Add(key);
             }
             catch
             {
                 // Malformed XAML is not our concern — the XAML compiler owns that.
-                // We skip the file and continue collecting keys from other files.
             }
         }
 
-        return keys;
+        return info;
+    }
+
+    private static bool IsAppXaml(string path)
+    {
+        var fileName = System.IO.Path.GetFileName(path);
+        return fileName.Equals("App.xaml", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void AnalyzeXamlFile(
@@ -147,7 +178,8 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
         AdditionalText file,
         Microsoft.CodeAnalysis.Text.SourceText sourceText,
         string xamlContent,
-        HashSet<string> resourceKeys)
+        ResourceInfo resourceInfo,
+        HashSet<string> localResourceKeys)
     {
         string? xClass;
         List<BindingEntry> bindings;
@@ -171,23 +203,21 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
         if (string.IsNullOrEmpty(xClass))
             return;
 
-        // Try d:DesignInstance first, then fall back to convention
+        // Try naming convention first (matches runtime behavior), fall back to d:DesignInstance
         INamedTypeSymbol? vmType = null;
-        if (designDcValue != null)
+        var vmName = ConventionResolver.ResolveViewModelName(xClass!);
+        vmType = context.Compilation.GetTypeByMetadataName(vmName);
+
+        if (vmType == null && designDcValue != null)
         {
             vmType = ResolveDesignInstanceType(designDcValue, nsMappings, context.Compilation);
         }
 
         if (vmType == null)
         {
-            var vmName = ConventionResolver.ResolveViewModelName(xClass!);
-            vmType = context.Compilation.GetTypeByMetadataName(vmName);
-            if (vmType == null)
-            {
-                var loc = CreateLocation(file, sourceText, 1, 1, 0);
-                context.ReportDiagnostic(Diagnostic.Create(UnresolvedVm, loc, vmName));
-                // Don't return early — DataTemplate DataType bindings can still be verified
-            }
+            var loc = CreateLocation(file, sourceText, 1, 1, 0);
+            context.ReportDiagnostic(Diagnostic.Create(UnresolvedVm, loc, vmName));
+            // Don't return early — DataTemplate DataType bindings can still be verified
         }
 
         foreach (var binding in bindings)
@@ -204,7 +234,7 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
                 if (dtType != null)
                 {
                     VerifyBinding(context, binding, dtType, loc);
-                    VerifyConverter(context, binding, resourceKeys, loc);
+                    VerifyConverter(context, binding, resourceInfo, localResourceKeys, loc);
                     continue;
                 }
                 // Could not resolve DataType; report as skipped
@@ -224,7 +254,7 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
                 continue;
 
             VerifyBinding(context, binding, vmType, loc);
-            VerifyConverter(context, binding, resourceKeys, loc);
+            VerifyConverter(context, binding, resourceInfo, localResourceKeys, loc);
         }
     }
 
@@ -244,24 +274,30 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// Verifies that if the binding uses a StaticResource converter, the resource key exists.
+    /// Checks local resources first, then global (App.xaml) resources.
     /// </summary>
     private static void VerifyConverter(
         CompilationAnalysisContext context,
         BindingEntry binding,
-        HashSet<string> resourceKeys,
+        ResourceInfo resourceInfo,
+        HashSet<string> localResourceKeys,
         Location loc)
     {
         if (binding.ConverterResourceKey == null)
             return;
 
-        if (resourceKeys.Count == 0)
-            return; // No resource info available; skip check
+        if (!resourceInfo.AppXamlFound)
+            return; // No App.xaml in additional files; skip check entirely
 
-        if (!resourceKeys.Contains(binding.ConverterResourceKey))
-        {
-            context.ReportDiagnostic(Diagnostic.Create(
-                ConverterNotFound, loc, binding.ConverterResourceKey));
-        }
+        // Check local resources first, then global
+        if (localResourceKeys.Contains(binding.ConverterResourceKey))
+            return;
+
+        if (resourceInfo.GlobalKeys.Contains(binding.ConverterResourceKey))
+            return;
+
+        context.ReportDiagnostic(Diagnostic.Create(
+            ConverterNotFound, loc, binding.ConverterResourceKey));
     }
 
     /// <summary>

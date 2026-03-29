@@ -164,6 +164,73 @@ namespace MyApp.ViewModels
         Assert.DoesNotContain(diagnostics, d => d.Id == "PANE005");
     }
 
+    [Fact]
+    public async Task PANE005_ReportedWhenAppXamlExistsButHasNoKeys()
+    {
+        // App.xaml exists but defines zero resource keys — PANE005 should still fire
+        var cs = @"
+namespace MyApp.ViewModels
+{
+    public class MainViewModel
+    {
+        public bool IsActive { get; set; }
+    }
+}";
+
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <TextBlock Visibility=""{Binding IsActive, Converter={StaticResource MissingConverter}}"" />
+</Window>";
+
+        var appXaml = @"<Application xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <Application.Resources />
+</Application>";
+
+        var diagnostics = await RunAnalyzerAsync(cs, xaml, appXaml);
+        Assert.Contains(diagnostics, d => d.Id == "PANE005");
+    }
+
+    [Fact]
+    public async Task PANE005_NotReportedForLocalResource()
+    {
+        // Converter is defined in the View's own resources, not in App.xaml
+        var cs = @"
+namespace MyApp.ViewModels
+{
+    public class MainViewModel
+    {
+        public bool IsActive { get; set; }
+    }
+}";
+
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
+  xmlns:local=""clr-namespace:MyApp.Converters"">
+  <Window.Resources>
+    <local:BoolToVisConverter x:Key=""LocalConverter"" />
+  </Window.Resources>
+  <TextBlock Visibility=""{Binding IsActive, Converter={StaticResource LocalConverter}}"" />
+</Window>";
+
+        var appXaml = @"<Application xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <Application.Resources />
+</Application>";
+
+        var diagnostics = await RunAnalyzerAsync(cs, xaml, appXaml);
+        Assert.DoesNotContain(diagnostics, d => d.Id == "PANE005");
+    }
+
+    [Fact]
+    public void ExtractConverterKey_HandlesResourceKeySyntax()
+    {
+        var key = XamlParser.ExtractConverterKey("{Binding Name, Converter={StaticResource ResourceKey=BoolToVis}}");
+        Assert.Equal("BoolToVis", key);
+    }
+
     private sealed class InMemoryAdditionalText : AdditionalText
     {
         private readonly SourceText _text;

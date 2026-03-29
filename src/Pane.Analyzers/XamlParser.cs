@@ -360,7 +360,13 @@ internal static class XamlParser
                     var srInner = converterValue.TrimStart('{').TrimEnd('}').Trim();
                     var spaceIdx = srInner.IndexOf(' ');
                     if (spaceIdx >= 0)
-                        return srInner.Substring(spaceIdx + 1).Trim();
+                    {
+                        var key = srInner.Substring(spaceIdx + 1).Trim();
+                        // Handle {StaticResource ResourceKey=Foo} syntax
+                        if (key.StartsWith("ResourceKey=", StringComparison.Ordinal))
+                            key = key.Substring("ResourceKey=".Length).Trim();
+                        return key;
+                    }
                 }
             }
         }
