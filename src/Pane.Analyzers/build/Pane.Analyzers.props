@@ -1,0 +1,6 @@
+<Project>
+  <ItemGroup>
+    <AdditionalFiles Include="@(Page)" Condition="'%(Extension)' == '.xaml'" />
+    <AdditionalFiles Include="@(ApplicationDefinition)" Condition="'%(Extension)' == '.xaml'" />
+  </ItemGroup>
+</Project>
