@@ -50,10 +50,13 @@ public class ProjectAnalyzerBuilder
 
     public ProjectAnalysisReport AnalyzeAll()
     {
-        var xamlFiles = Directory.GetFiles(_projectDir, "*.xaml", SearchOption.AllDirectories);
+        var projectDir = Path.GetFullPath(_projectDir);
+        var xamlFiles = Directory.GetFiles(projectDir, "*.xaml", SearchOption.AllDirectories);
         var resolver = new DataContextResolver(_assemblies);
         if (_explicitMappings is not null)
             resolver.WithExplicitMappings(_explicitMappings);
+
+        var warnings = new List<string>();
 
         // コンバーター検証用: プロジェクト全体のリソースマップを構築
         ConverterVerifier? converterVerifier = null;
@@ -62,16 +65,23 @@ public class ProjectAnalyzerBuilder
         {
             converterVerifier = new ConverterVerifier(_assemblies);
             // プロジェクトディレクトリからApp.xaml等を自動取得
-            projectResourceMap = XamlResourceMap.FromProject(_projectDir);
+            projectResourceMap = XamlResourceMap.FromProject(projectDir);
             // 追加リソースファイルをマージ
             foreach (var resPath in _additionalResourcePaths)
             {
+                // 相対パスはプロジェクトディレクトリから解決
+                var resolvedPath = Path.IsPathRooted(resPath)
+                    ? resPath
+                    : Path.Combine(projectDir, resPath);
                 try
                 {
-                    var additional = XamlResourceMap.FromXamlWithMergedDictionaries(resPath);
+                    var additional = XamlResourceMap.FromXamlWithMergedDictionaries(resolvedPath);
                     projectResourceMap = projectResourceMap.Merge(additional);
                 }
-                catch { /* パース失敗は無視 */ }
+                catch (Exception ex)
+                {
+                    warnings.Add($"Failed to parse resource file '{resolvedPath}': {ex.Message}");
+                }
             }
         }
 
@@ -99,11 +109,11 @@ public class ProjectAnalyzerBuilder
                 var extractor = new XamlBindingExtractor();
                 var bindings = extractor.ExtractFromString(xamlContent);
 
-                // コンバーター検証時はXAMLローカルリソースもマージ
+                // コンバーター検証時はXAMLローカルリソースもマージ（MergedDictionariesも解決）
                 XamlResourceMap? combinedResourceMap = null;
                 if (_verifyConverters && converterVerifier is not null && projectResourceMap is not null)
                 {
-                    var localMap = XamlResourceMap.FromXaml(xamlContent);
+                    var localMap = XamlResourceMap.FromXamlWithMergedDictionaries(xamlFile);
                     combinedResourceMap = projectResourceMap.Merge(localMap);
                 }
 
@@ -118,7 +128,7 @@ public class ProjectAnalyzerBuilder
             }
         }
 
-        return new ProjectAnalysisReport(reports, unresolved);
+        return new ProjectAnalysisReport(reports, unresolved, warnings);
     }
 
     private static bool IsNonViewXaml(string xamlFilePath)

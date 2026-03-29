@@ -83,27 +83,33 @@ public class XamlResourceMap
             map = map.Merge(appMap);
         }
 
-        // Themes/Generic.xaml を探す
-        var genericXaml = Directory.GetFiles(projectDirectory, "Generic.xaml", SearchOption.AllDirectories)
-            .FirstOrDefault();
-        if (genericXaml is not null)
+        // Themes/ ディレクトリ内の全XAMLファイルを探す
+        var themesDir = Path.Combine(projectDirectory, "Themes");
+        if (Directory.Exists(themesDir))
         {
-            try
+            foreach (var themeXaml in Directory.GetFiles(themesDir, "*.xaml", SearchOption.AllDirectories))
             {
-                var genericMap = FromXamlWithMergedDictionaries(genericXaml);
-                map = map.Merge(genericMap);
+                try
+                {
+                    var themeMap = FromXamlWithMergedDictionaries(themeXaml);
+                    map = map.Merge(themeMap);
+                }
+                catch { /* パース失敗は無視 */ }
             }
-            catch { /* パース失敗は無視 */ }
         }
 
         return map;
     }
 
-    private static XamlResourceMap FromXamlRecursive(string xamlFilePath, HashSet<string> visited)
+    private static XamlResourceMap FromXamlRecursive(string xamlFilePath, HashSet<string> visited,
+        string? projectDirectory = null)
     {
         var fullPath = Path.GetFullPath(xamlFilePath);
         if (!visited.Add(fullPath) || !File.Exists(fullPath))
             return new XamlResourceMap(new Dictionary<string, string>(StringComparer.Ordinal));
+
+        // プロジェクトディレクトリが未指定の場合、XAMLファイルのディレクトリを使用
+        projectDirectory ??= Path.GetDirectoryName(fullPath) ?? ".";
 
         var content = File.ReadAllText(fullPath);
         var map = FromXaml(content);
@@ -123,16 +129,31 @@ public class XamlResourceMap
                 if (source is null)
                     continue;
 
-                // pack://application URIはスキップ（外部アセンブリのリソース）
+                // pack://application URIの処理
                 if (source.StartsWith("pack://", StringComparison.OrdinalIgnoreCase))
+                {
+                    // 他のアセンブリのリソース（;component/を含む）はスキップ
+                    if (source.Contains(";component/", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    // 同一アセンブリのリソース: pack://application:,,,/ 以降を相対パスとして解決
+                    const string packPrefix = "pack://application:,,,/";
+                    if (source.StartsWith(packPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var relativePath = source[packPrefix.Length..];
+                        var resolvedPath = Path.GetFullPath(Path.Combine(projectDirectory, relativePath));
+                        var childMap = FromXamlRecursive(resolvedPath, visited, projectDirectory);
+                        map = map.Merge(childMap);
+                    }
                     continue;
+                }
 
                 // 相対パスをXAMLファイルの位置から解決
                 var baseDir = Path.GetDirectoryName(fullPath) ?? ".";
-                var resolvedPath = Path.GetFullPath(Path.Combine(baseDir, source));
+                var resolvedRelPath = Path.GetFullPath(Path.Combine(baseDir, source));
 
-                var childMap = FromXamlRecursive(resolvedPath, visited);
-                map = map.Merge(childMap);
+                var childRelMap = FromXamlRecursive(resolvedRelPath, visited, projectDirectory);
+                map = map.Merge(childRelMap);
             }
         }
         catch { /* パース失敗は無視 */ }

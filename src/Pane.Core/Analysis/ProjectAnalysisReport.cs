@@ -4,6 +4,7 @@ public class ProjectAnalysisReport
 {
     public IReadOnlyList<AnalysisReport> Reports { get; }
     public IReadOnlyList<string> UnresolvedXamlFiles { get; }
+    public IReadOnlyList<string> Warnings { get; }
 
     public bool HasUnresolved => UnresolvedXamlFiles.Count > 0;
     public bool AllValid => !HasUnresolved && Reports.All(r => r.AllBindingsValid);
@@ -11,10 +12,12 @@ public class ProjectAnalysisReport
 
     public ProjectAnalysisReport(
         IReadOnlyList<AnalysisReport> reports,
-        IReadOnlyList<string> unresolvedXamlFiles)
+        IReadOnlyList<string> unresolvedXamlFiles,
+        IReadOnlyList<string>? warnings = null)
     {
         Reports = reports;
         UnresolvedXamlFiles = unresolvedXamlFiles;
+        Warnings = warnings ?? Array.Empty<string>();
     }
 
     public override string ToString()
@@ -32,6 +35,13 @@ public class ProjectAnalysisReport
             lines.Add("  Unresolved XAML files:");
             foreach (var f in UnresolvedXamlFiles)
                 lines.Add($"    - {f}");
+        }
+
+        if (Warnings.Count > 0)
+        {
+            lines.Add("  Warnings:");
+            foreach (var w in Warnings)
+                lines.Add($"    - {w}");
         }
 
         return string.Join(Environment.NewLine, lines);
