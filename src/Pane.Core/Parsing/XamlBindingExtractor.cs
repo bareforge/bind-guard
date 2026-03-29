@@ -24,6 +24,37 @@ public class XamlBindingExtractor
             var lineInfo = (IXmlLineInfo)element;
             var elementName = element.Name.LocalName;
 
+            // オブジェクト要素構文: <Binding Path="Name" /> （MultiBindingの子以外）
+            if (elementName == "Binding" && element.Parent?.Name.LocalName is not ("MultiBinding" and not null)
+                && !(element.Parent?.Name.LocalName.EndsWith(".MultiBinding") ?? false))
+            {
+                var pathAttr = element.Attribute("Path");
+                var converterAttr = element.Attribute("Converter");
+                var modeAttr = element.Attribute("Mode");
+                var elementNameAttr = element.Attribute("ElementName");
+                var relativeSourceAttr = element.Attribute("RelativeSource");
+
+                // 親の添付プロパティ名からTargetPropertyを推定
+                var parentName = element.Parent?.Name.LocalName ?? "";
+                var targetProp = parentName.Contains('.')
+                    ? parentName.Split('.').Last()
+                    : parentName;
+                var sourceElem = element.Parent?.Parent?.Name.LocalName ?? parentName;
+
+                bindings.Add(new BindingInfo
+                {
+                    Path = pathAttr?.Value ?? "",
+                    ConverterKey = converterAttr?.Value is { } cv2 ? ExtractStaticResourceFromValue(cv2) : null,
+                    Mode = modeAttr?.Value,
+                    ElementName = elementNameAttr?.Value,
+                    RelativeSource = relativeSourceAttr?.Value,
+                    SourceElement = sourceElem,
+                    TargetProperty = targetProp,
+                    LineNumber = lineInfo.HasLineInfo() ? lineInfo.LineNumber : 0,
+                });
+                continue;
+            }
+
             // MultiBinding: extract child Binding elements
             if (elementName == "MultiBinding" || elementName.EndsWith(".MultiBinding"))
             {

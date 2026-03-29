@@ -66,7 +66,10 @@ public class PaneAssertBuilder
 
     public AnalysisReport Verify()
     {
-        var builder = XamlAnalyzer.ForXaml(_xamlPath).WithViewModel(_viewModelType!);
+        if (_viewModelType is null)
+            throw new InvalidOperationException("WithViewModel<T>() must be called before Verify().");
+
+        var builder = XamlAnalyzer.ForXaml(_xamlPath).WithViewModel(_viewModelType);
 
         if (_converterAssemblies.Count > 0)
             builder.WithConverterAssemblies(_converterAssemblies.ToArray());
@@ -80,6 +83,24 @@ public class PaneAssertBuilder
         var report = builder.Analyze();
         if (!report.AllBindingsValid)
             throw new PaneVerificationException(report);
+
+        // HasBinding() で指定されたパスが実際に抽出されたバインディングに存在するか検証
+        var extractedPaths = report.Bindings.Select(b => b.Path).ToHashSet(StringComparer.Ordinal);
+        foreach (var expected in _expectedBindings)
+        {
+            if (!extractedPaths.Contains(expected))
+                throw new PaneVerificationException(
+                    $"Expected binding '{expected}' was not found in XAML '{_xamlPath}'.", report);
+        }
+
+        // HasCommand() で指定されたコマンドが存在するか検証
+        foreach (var expected in _expectedCommands)
+        {
+            if (!extractedPaths.Contains(expected))
+                throw new PaneVerificationException(
+                    $"Expected command binding '{expected}' was not found in XAML '{_xamlPath}'.", report);
+        }
+
         return report;
     }
 }

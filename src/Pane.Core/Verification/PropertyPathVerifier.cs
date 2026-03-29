@@ -9,6 +9,16 @@ public class PropertyPathVerifier
     /// <summary>指定した型にプロパティパスが存在するか検証</summary>
     public VerificationResult Verify(Type viewModelType, string propertyPath)
     {
+        // {Binding} や {Binding Path=.} は DataContext 自体を指す正当な構文 → 常に有効
+        if (string.IsNullOrEmpty(propertyPath) || propertyPath == ".")
+        {
+            return new VerificationResult
+            {
+                PropertyPath = propertyPath,
+                IsValid = true,
+            };
+        }
+
         var segments = propertyPath.Split('.');
         var currentType = viewModelType;
 

@@ -61,6 +61,10 @@ public class XamlAnalyzerBuilder
 
     public AnalysisReport Analyze()
     {
+        if (_viewModelType is null)
+            throw new InvalidOperationException(
+                "ViewModel type must be specified. Call WithViewModel<T>() or ResolveViewModel() before Analyze().");
+
         var xamlContent = File.ReadAllText(_xamlPath);
         var extractor = new XamlBindingExtractor();
         var bindings = extractor.ExtractFromString(xamlContent);
@@ -81,7 +85,7 @@ public class XamlAnalyzerBuilder
             }
         }
 
-        var results = verifier.VerifyAll(_viewModelType!, bindings, converterVerifier, resourceMap, _ancestorContexts);
-        return new AnalysisReport(_xamlPath, _viewModelType!, bindings, results);
+        var results = verifier.VerifyAll(_viewModelType, bindings, converterVerifier, resourceMap, _ancestorContexts);
+        return new AnalysisReport(_xamlPath, _viewModelType, bindings, results);
     }
 }

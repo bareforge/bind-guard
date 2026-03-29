@@ -11,4 +11,10 @@ public class PaneVerificationException : Exception
     {
         Report = report;
     }
+
+    public PaneVerificationException(string message, AnalysisReport report)
+        : base(message)
+    {
+        Report = report;
+    }
 }

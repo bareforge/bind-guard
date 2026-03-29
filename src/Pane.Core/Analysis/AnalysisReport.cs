@@ -29,8 +29,14 @@ public class AnalysisReport
     public override string ToString()
     {
         var errors = Errors.ToList();
+        var skippedCount = Skipped.Count();
         if (errors.Count == 0)
-            return $"All {Results.Count} bindings verified for {ViewModelType.Name}";
+        {
+            var verified = Results.Count - skippedCount;
+            return skippedCount > 0
+                ? $"{verified} binding(s) verified, {skippedCount} skipped for {ViewModelType.Name}"
+                : $"All {Results.Count} binding(s) verified for {ViewModelType.Name}";
+        }
 
         var lines = new List<string>
         {
