@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write  # GitHub Release 作成用
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Extract version from tag
+        id: version
+        shell: bash
+        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
+
+      - name: Verify version consistency
+        shell: bash
+        run: |
+          PROPS_VERSION=$(grep -oP '<VersionPrefix>\K[^<]+' Directory.Build.props)
+          if [ "$PROPS_VERSION" != "${{ steps.version.outputs.VERSION }}" ]; then
+            echo "ERROR: Tag version (${{ steps.version.outputs.VERSION }}) != Directory.Build.props ($PROPS_VERSION)"
+            exit 1
+          fi
+
+      - name: Run tests (Core)
+        run: dotnet test tests/Pane.Core.Tests --configuration Release
+
+      - name: Run tests (Wpf)
+        run: dotnet test tests/Pane.Wpf.Tests --configuration Release
+
+      - name: Pack NuGet packages
+        run: dotnet pack --configuration Release -p:Version=${{ steps.version.outputs.VERSION }} --output ./nupkgs
+
+      - name: Push to NuGet.org
+        run: dotnet nuget push ./nupkgs/*.nupkg --api-key ${{ secrets.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+      - name: Extract changelog for this version
+        id: changelog
+        shell: bash
+        run: |
+          VERSION="${{ steps.version.outputs.VERSION }}"
+          sed -n "/^## \[$VERSION\]/,/^## \[/p" CHANGELOG.md | head -n -1 > release_notes.md
+          cat release_notes.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: release_notes.md
+          files: ./nupkgs/*.nupkg
