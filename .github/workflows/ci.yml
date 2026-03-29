@@ -8,6 +8,9 @@ on:
 
 jobs:
   test-core:
+    # Ideally this would run on ubuntu-latest to validate cross-platform support,
+    # but Pane.Core.Tests uses UseWPF=true (for converter tests like SampleBoolConverter)
+    # and targets net9.0-windows, so it requires a Windows runner.
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

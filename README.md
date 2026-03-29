@@ -44,11 +44,13 @@ pane-gen --project MyWpfApp --output MyWpfApp.Tests/Generated --assembly MyWpfAp
 
 | Package | Description |
 |---------|-------------|
-| `Pane.Core` | Static analysis engine (Mode 1). No WPF dependency. |
+| `Pane.Core` | Static analysis engine (Mode 1). No WPF dependency. Cross-platform. |
 | `Pane.Wpf` | Runtime evaluation (Mode 2). Requires Windows + WPF. |
 | `Pane.Xunit` | xUnit integration (`[PaneFact]`, `[PaneTheory]`). |
-| `Pane.Testing` | Meta-package: includes Core + Wpf + Xunit. |
+| `Pane.Testing` | Meta-package: includes Core + Wpf + Xunit. Windows only. |
 | `Pane.Generator` | CLI tool (`pane-gen`) for test auto-generation. |
+
+> **Tip:** For cross-platform static analysis (Mode 1), `Pane.Core` alone is sufficient. `Pane.Testing` is a Windows-only convenience package that bundles all three libraries.
 
 ## Why Pane?
 

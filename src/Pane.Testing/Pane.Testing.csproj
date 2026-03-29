@@ -3,6 +3,7 @@
     <TargetFramework>net9.0-windows</TargetFramework>
     <PackageId>Pane.Testing</PackageId>
     <Description>WPF XAML binding testing framework. Includes static analysis (Mode 1) and runtime evaluation (Mode 2).</Description>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
   </PropertyGroup>
 
   <ItemGroup>
