@@ -1,0 +1,10 @@
+<Project>
+  <Target Name="_PaneRegisterXamlAdditionalFiles"
+          BeforeTargets="CoreCompile"
+          Condition="'@(Page)' != '' Or '@(ApplicationDefinition)' != ''">
+    <ItemGroup>
+      <AdditionalFiles Include="@(Page)" />
+      <AdditionalFiles Include="@(ApplicationDefinition)" />
+    </ItemGroup>
+  </Target>
+</Project>

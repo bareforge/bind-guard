@@ -43,18 +43,19 @@ internal static class XamlParser
                     ? lineInfo.LinePosition + attr.Name.LocalName.Length + 2  // +2 for '="'
                     : 0;
 
-                var isNonVm = IsInsideNonVmContext(element);
-                string? dataTemplateDataType = null;
-                if (isNonVm)
-                {
-                    dataTemplateDataType = FindDataTemplateDataType(element);
-                }
-
                 // Bindings that explicitly set RelativeSource, ElementName, or Source=
-                // target a non-VM object and should not be verified against the root VM.
+                // target a non-VM object and should not be verified against any VM type.
                 var isNonVmBinding = value.IndexOf("RelativeSource", StringComparison.Ordinal) >= 0
                     || value.IndexOf("ElementName", StringComparison.Ordinal) >= 0
                     || value.IndexOf("Source=", StringComparison.Ordinal) >= 0;
+
+                var isNonVm = IsInsideNonVmContext(element);
+                string? dataTemplateDataType = null;
+                // Only resolve DataTemplate DataType for bindings that actually target DataContext
+                if (isNonVm && !isNonVmBinding)
+                {
+                    dataTemplateDataType = FindDataTemplateDataType(element);
+                }
 
                 var converterKey = ExtractConverterKey(value);
 
@@ -187,6 +188,9 @@ internal static class XamlParser
         "GridViewColumn",
         "DataGridTextColumn", "DataGridCheckBoxColumn", "DataGridComboBoxColumn",
         "DataGridHyperlinkColumn", "DataGridTemplateColumn",
+        // Style内のDataTrigger/Triggerバインディングは適用先要素のDataContextに解決される
+        "Style",
+        "DataTrigger", "MultiDataTrigger",
     };
 
     /// <summary>Checks if an element is inside a non-VM context (DataTemplate, Setter, etc.).</summary>

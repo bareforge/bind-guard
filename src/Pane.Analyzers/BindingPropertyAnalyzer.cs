@@ -203,14 +203,18 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
         if (string.IsNullOrEmpty(xClass))
             return;
 
-        // Try naming convention first (matches runtime behavior), fall back to d:DesignInstance
+        // d:DesignInstance takes priority (explicit developer override), then naming convention
         INamedTypeSymbol? vmType = null;
         var vmName = ConventionResolver.ResolveViewModelName(xClass!);
-        vmType = context.Compilation.GetTypeByMetadataName(vmName);
 
-        if (vmType == null && designDcValue != null)
+        if (designDcValue != null)
         {
             vmType = ResolveDesignInstanceType(designDcValue, nsMappings, context.Compilation);
+        }
+
+        if (vmType == null)
+        {
+            vmType = context.Compilation.GetTypeByMetadataName(vmName);
         }
 
         if (vmType == null)
