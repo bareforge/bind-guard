@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.0.15] - 2026-03-29
+
+### Roslyn Analyzer (Pane.Analyzers)
+
+XAML binding verification as a Roslyn Analyzer — diagnostics appear directly in the IDE Error List and `dotnet build` output, with no test code required.
+
+**Diagnostic Rules**
+- PANE001: Binding property not found on ViewModel
+- PANE002: Command not found on ViewModel (including [RelayCommand] support)
+- PANE003: Binding in non-VM context (skipped) — info-level
+- PANE004: ViewModel type not resolved — info-level
+- PANE005: Converter resource not found (StaticResource validation against App.xaml)
+
+**ViewModel Resolution**
+- `d:DesignInstance` DataContext takes priority over naming convention
+- Convention fallback: `.Views.` → `.ViewModels.`, `View` → `ViewModel`
+- Falls back to convention when DesignInstance type cannot be resolved
+
+**Smart Context Detection**
+- DataTemplate/HierarchicalDataTemplate with DataType: verified against DataType
+- Style, DataTrigger, MultiDataTrigger: correctly skipped as non-VM context
+- Setter, GridViewColumn, DataGridColumn variants: skipped
+- RelativeSource, ElementName, Source= bindings: skipped
+
+**Build Integration**
+- AdditionalFiles auto-registration via MSBuild targets (WPF Page/ApplicationDefinition)
+- NuGet package install: zero-config — just add PackageReference
+- Precise line/column location for IDE navigation
+
+### Validation
+Dogfooded against a real WPF application (73 XAML files across 8 feature modules). False positive rate: 0%.
+
 ## [0.1.0] - 2026-03-29
 
 First public release.
