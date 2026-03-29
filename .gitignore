@@ -482,3 +482,10 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Claude Code
+.claude/
+
+# Codex CLI
+.codex_inputs/
+.codex_outputs/
