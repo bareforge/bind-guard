@@ -132,10 +132,10 @@ namespace MyApp.ViewModels
     }
 
     [Fact]
-    public async Task Convention_TakesPriorityOverDesignInstance()
+    public async Task DesignInstance_TakesPriorityOverConvention()
     {
         // Both convention (MainViewModel) and DesignInstance (AlternativeViewModel) resolve.
-        // Convention should win — "ConventionOnlyProp" exists on MainViewModel but not AlternativeViewModel.
+        // DesignInstance should win — "ConventionOnlyProp" exists on MainViewModel but not AlternativeViewModel.
         var cs = @"
 namespace MyApp.ViewModels
 {
@@ -159,7 +159,38 @@ namespace MyApp.ViewModels
 </Window>";
 
         var diagnostics = await RunAnalyzerAsync(cs, xaml);
-        // Convention resolves MainViewModel which has ConventionOnlyProp — no PANE001
+        // DesignInstance resolves AlternativeViewModel which does NOT have ConventionOnlyProp — PANE001
+        Assert.Contains(diagnostics, d => d.Id == "PANE001");
+    }
+
+    [Fact]
+    public async Task DesignInstance_VerifiesAgainstDesignInstanceType()
+    {
+        // AlternativeProp exists only on AlternativeViewModel (DesignInstance), not on MainViewModel (Convention).
+        var cs = @"
+namespace MyApp.ViewModels
+{
+    public class MainViewModel
+    {
+        public string ConventionOnlyProp { get; set; }
+    }
+    public class AlternativeViewModel
+    {
+        public string AlternativeProp { get; set; }
+    }
+}";
+
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
+  xmlns:d=""http://schemas.microsoft.com/expression/blend/2008""
+  xmlns:vm=""clr-namespace:MyApp.ViewModels""
+  d:DataContext=""{d:DesignInstance Type=vm:AlternativeViewModel}"">
+  <TextBlock Text=""{Binding AlternativeProp}"" />
+</Window>";
+
+        var diagnostics = await RunAnalyzerAsync(cs, xaml);
+        // AlternativeProp exists on AlternativeViewModel (DesignInstance wins) — no PANE001
         Assert.DoesNotContain(diagnostics, d => d.Id == "PANE001");
     }
 

@@ -80,4 +80,52 @@ public class XamlParserTests
         Assert.Equal("MyApp.Models", mappings["local"]);
         Assert.Equal("MyApp.ViewModels", mappings["vm"]);
     }
+
+    [Fact]
+    public void ExtractBindings_StyleDataTriggerBinding_IsNonVmContext()
+    {
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <Window.Style>
+    <Style TargetType=""Window"">
+      <Style.Triggers>
+        <DataTrigger Binding=""{Binding IsActive}"" Value=""True"">
+          <Setter Property=""Title"" Value=""Active"" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+  </Window.Style>
+</Window>";
+
+        var bindings = XamlParser.ExtractBindings(xaml);
+        Assert.Single(bindings);
+        Assert.Equal("IsActive", bindings[0].Path);
+        Assert.False(bindings[0].IsRootVmTarget, "DataTrigger inside Style should be non-VM context");
+    }
+
+    [Fact]
+    public void ExtractBindings_MultiDataTriggerBinding_IsNonVmContext()
+    {
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <Window.Style>
+    <Style TargetType=""Window"">
+      <Style.Triggers>
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding=""{Binding IsReady}"" Value=""True"" />
+          </MultiDataTrigger.Conditions>
+        </MultiDataTrigger>
+      </Style.Triggers>
+    </Style>
+  </Window.Style>
+</Window>";
+
+        var bindings = XamlParser.ExtractBindings(xaml);
+        Assert.Single(bindings);
+        Assert.Equal("IsReady", bindings[0].Path);
+        Assert.False(bindings[0].IsRootVmTarget, "MultiDataTrigger inside Style should be non-VM context");
+    }
 }
