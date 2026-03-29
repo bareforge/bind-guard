@@ -57,8 +57,8 @@ pane-gen --project MyWpfApp --output MyWpfApp.Tests/Generated --assembly MyWpfAp
 WPF data bindings fail silently at runtime. A renamed ViewModel property won't cause a build error — you'll only notice when the UI stops working.
 
 Pane catches these issues:
-- **Mode 1 (Lite)**: Fast, catches property name mismatches
-- **Mode 2 (Full)**: Catches type mismatches, converter errors, binding failures
+- **Static Analysis**: Fast, catches property name mismatches
+- **Runtime Evaluation**: Catches type mismatches, converter errors, binding failures
 
 ## License
 
