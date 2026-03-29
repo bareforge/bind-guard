@@ -25,8 +25,41 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
         description: "The binding path references a property that does not exist on the resolved ViewModel type.",
         customTags: new[] { WellKnownDiagnosticTags.CompilationEnd });
 
+    /// <summary>PANE002: Command not found on ViewModel type.</summary>
+    public static readonly DiagnosticDescriptor CommandNotFound = new DiagnosticDescriptor(
+        id: "PANE002",
+        title: "Command not found on ViewModel",
+        messageFormat: "Command '{0}' not found on type '{1}' (no matching property or [RelayCommand] method)",
+        category: "Pane.Binding",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "The binding path references a command that does not exist on the resolved ViewModel type.",
+        customTags: new[] { WellKnownDiagnosticTags.CompilationEnd });
+
+    /// <summary>PANE003: Binding in non-VM context (skipped).</summary>
+    public static readonly DiagnosticDescriptor SkippedBinding = new DiagnosticDescriptor(
+        id: "PANE003",
+        title: "Binding in non-VM context (skipped)",
+        messageFormat: "Binding '{0}' in {1} context was not verified",
+        category: "Pane.Binding",
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true,
+        description: "The binding is inside a DataTemplate or similar non-VM context and was not verified.",
+        customTags: new[] { WellKnownDiagnosticTags.CompilationEnd });
+
+    /// <summary>PANE004: ViewModel type not resolved.</summary>
+    public static readonly DiagnosticDescriptor UnresolvedVm = new DiagnosticDescriptor(
+        id: "PANE004",
+        title: "ViewModel type not resolved",
+        messageFormat: "Could not resolve ViewModel type for '{0}'",
+        category: "Pane.Binding",
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true,
+        description: "The ViewModel type could not be resolved from the compilation.",
+        customTags: new[] { WellKnownDiagnosticTags.CompilationEnd });
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        ImmutableArray.Create(PropertyNotFound);
+        ImmutableArray.Create(PropertyNotFound, CommandNotFound, SkippedBinding, UnresolvedVm);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -50,48 +83,163 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
                 continue;
 
             var xamlContent = sourceText.ToString();
-
-            string? xClass;
-            List<BindingEntry> bindings;
-            try
-            {
-                xClass = XamlParser.ExtractXClass(xamlContent);
-                bindings = XamlParser.ExtractBindings(xamlContent);
-            }
-            catch
-            {
-                // If XAML parsing fails, skip this file silently for the PoC
-                continue;
-            }
-
-            if (string.IsNullOrEmpty(xClass))
-                continue;
-
-            var vmName = ConventionResolver.ResolveViewModelName(xClass!);
-            var vmType = context.Compilation.GetTypeByMetadataName(vmName);
-            if (vmType == null)
-                continue; // VM type not found in compilation; skip
-
-            foreach (var binding in bindings)
-            {
-                if (!binding.IsRootVmTarget)
-                    continue; // Skip non-root-VM bindings (DataTemplate, Setter, etc.)
-
-                if (string.IsNullOrEmpty(binding.Path))
-                    continue;
-
-                if (!HasProperty(vmType, binding.Path))
-                {
-                    var diagnostic = Diagnostic.Create(
-                        PropertyNotFound,
-                        Location.None, // PoC: position info comes in v0.0.12
-                        binding.Path,
-                        vmType.ToDisplayString());
-
-                    context.ReportDiagnostic(diagnostic);
-                }
-            }
+            AnalyzeXamlFile(context, file, sourceText, xamlContent);
         }
+    }
+
+    private static void AnalyzeXamlFile(
+        CompilationAnalysisContext context,
+        AdditionalText file,
+        Microsoft.CodeAnalysis.Text.SourceText sourceText,
+        string xamlContent)
+    {
+        string? xClass;
+        List<BindingEntry> bindings;
+        Dictionary<string, string> nsMappings;
+        try
+        {
+            xClass = XamlParser.ExtractXClass(xamlContent);
+            bindings = XamlParser.ExtractBindings(xamlContent);
+            nsMappings = XamlParser.ExtractNamespaceMappings(xamlContent);
+        }
+        catch
+        {
+            // If XAML parsing fails, skip this file silently
+            return;
+        }
+
+        if (string.IsNullOrEmpty(xClass))
+            return;
+
+        var vmName = ConventionResolver.ResolveViewModelName(xClass!);
+        var vmType = context.Compilation.GetTypeByMetadataName(vmName);
+        if (vmType == null)
+        {
+            var loc = CreateLocation(file, sourceText, 1, 1, 0);
+            context.ReportDiagnostic(Diagnostic.Create(UnresolvedVm, loc, vmName));
+            return;
+        }
+
+        foreach (var binding in bindings)
+        {
+            if (string.IsNullOrEmpty(binding.Path))
+                continue;
+
+            var loc = CreateLocation(file, sourceText, binding.LineNumber, binding.ColumnNumber, binding.Length);
+
+            // If binding has DataTemplateDataType, resolve against that type
+            if (binding.DataTemplateDataType != null)
+            {
+                var dtType = ResolveDataType(binding.DataTemplateDataType, nsMappings, context.Compilation);
+                if (dtType != null)
+                {
+                    VerifyBinding(context, binding, dtType, loc);
+                    continue;
+                }
+                // Could not resolve DataType; report as skipped
+                context.ReportDiagnostic(Diagnostic.Create(SkippedBinding, loc, binding.Path, "DataTemplate (unresolved DataType)"));
+                continue;
+            }
+
+            if (!binding.IsRootVmTarget)
+            {
+                // Skipped binding (non-VM context without DataType)
+                context.ReportDiagnostic(Diagnostic.Create(SkippedBinding, loc, binding.Path, "non-VM"));
+                continue;
+            }
+
+            VerifyBinding(context, binding, vmType, loc);
+        }
+    }
+
+    private static void VerifyBinding(
+        CompilationAnalysisContext context,
+        BindingEntry binding,
+        INamedTypeSymbol targetType,
+        Location loc)
+    {
+        if (!HasProperty(targetType, binding.Path))
+        {
+            bool isCommand = binding.Path.EndsWith("Command", StringComparison.Ordinal);
+            var descriptor = isCommand ? CommandNotFound : PropertyNotFound;
+            context.ReportDiagnostic(Diagnostic.Create(descriptor, loc, binding.Path, targetType.ToDisplayString()));
+        }
+    }
+
+    /// <summary>
+    /// Creates a Location from AdditionalFile text using binding line/column info.
+    /// </summary>
+    private static Location CreateLocation(AdditionalText file, Microsoft.CodeAnalysis.Text.SourceText sourceText, int line, int column, int length)
+    {
+        if (line <= 0 || column <= 0)
+            return Location.None;
+
+        try
+        {
+            // Lines are 0-based in SourceText, but our line/column are 1-based
+            var lineIndex = line - 1;
+            if (lineIndex >= sourceText.Lines.Count)
+                return Location.None;
+
+            var textLine = sourceText.Lines[lineIndex];
+            var colOffset = column - 1;
+            var start = textLine.Start + Math.Min(colOffset, textLine.Span.Length);
+            var end = Math.Min(start + Math.Max(length, 1), sourceText.Length);
+
+            var span = Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(start, end);
+            var lineSpan = sourceText.Lines.GetLinePositionSpan(span);
+            return Location.Create(file.Path, span, lineSpan);
+        }
+        catch
+        {
+            return Location.None;
+        }
+    }
+
+    /// <summary>
+    /// Resolves a DataTemplate DataType value to a type symbol.
+    /// Supports "{x:Type prefix:TypeName}" and plain "prefix:TypeName" forms.
+    /// </summary>
+    private static INamedTypeSymbol? ResolveDataType(
+        string dataTypeValue,
+        Dictionary<string, string> nsMappings,
+        Compilation compilation)
+    {
+        var value = dataTypeValue.Trim();
+
+        // Strip {x:Type ...} wrapper
+        if (value.StartsWith("{", StringComparison.Ordinal))
+        {
+            // e.g. "{x:Type local:RecipeFileItem}"
+            var inner = value.TrimStart('{').TrimEnd('}').Trim();
+            // Remove "x:Type " prefix
+            var spaceIdx = inner.IndexOf(' ');
+            if (spaceIdx >= 0)
+                value = inner.Substring(spaceIdx + 1).Trim();
+            else
+                return null;
+        }
+
+        // value is now "prefix:TypeName" or just "TypeName"
+        string prefix;
+        string typeName;
+        var colonIdx = value.IndexOf(':');
+        if (colonIdx >= 0)
+        {
+            prefix = value.Substring(0, colonIdx);
+            typeName = value.Substring(colonIdx + 1);
+        }
+        else
+        {
+            // No prefix — cannot resolve without default clr-namespace
+            return null;
+        }
+
+        if (!nsMappings.TryGetValue(prefix, out var clrNamespace))
+            return null;
+
+        var fullName = clrNamespace + "." + typeName;
+        return compilation.GetTypeByMetadataName(fullName);
     }
 
     /// <summary>

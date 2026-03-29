@@ -29,4 +29,55 @@ public class XamlParserTests
         Assert.Single(bindings);
         Assert.False(bindings[0].IsRootVmTarget);
     }
+
+    [Fact]
+    public void ExtractBindings_PopulatesColumnNumber()
+    {
+        // Multi-line XAML so we can verify line and column
+        var xaml = "<Window x:Class=\"MyApp.Views.MainView\"\n"
+                 + "  xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"\n"
+                 + "  xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\">\n"
+                 + "  <TextBlock Text=\"{Binding Name}\" />\n"
+                 + "</Window>";
+
+        var bindings = XamlParser.ExtractBindings(xaml);
+        Assert.Single(bindings);
+        Assert.Equal("Name", bindings[0].Path);
+        Assert.Equal(4, bindings[0].LineNumber);
+        Assert.True(bindings[0].ColumnNumber > 0, "ColumnNumber should be populated");
+        Assert.True(bindings[0].Length > 0, "Length should be populated");
+    }
+
+    [Fact]
+    public void ExtractBindings_DataTemplateWithDataType_CapturesDataType()
+    {
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
+  xmlns:local=""clr-namespace:MyApp.Models"">
+  <DataTemplate DataType=""{x:Type local:RecipeFileItem}"">
+    <TextBlock Text=""{Binding FileName}"" />
+  </DataTemplate>
+</Window>";
+
+        var bindings = XamlParser.ExtractBindings(xaml);
+        Assert.Single(bindings);
+        Assert.Equal("FileName", bindings[0].Path);
+        Assert.Equal("{x:Type local:RecipeFileItem}", bindings[0].DataTemplateDataType);
+        Assert.True(bindings[0].IsRootVmTarget, "Should be root VM target when DataType is present");
+    }
+
+    [Fact]
+    public void ExtractNamespaceMappings_ReturnsClrNamespaces()
+    {
+        var xaml = @"<Window xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
+  xmlns:local=""clr-namespace:MyApp.Models;assembly=MyApp""
+  xmlns:vm=""clr-namespace:MyApp.ViewModels"" />";
+
+        var mappings = XamlParser.ExtractNamespaceMappings(xaml);
+        Assert.Equal(2, mappings.Count);
+        Assert.Equal("MyApp.Models", mappings["local"]);
+        Assert.Equal("MyApp.ViewModels", mappings["vm"]);
+    }
 }

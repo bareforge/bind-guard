@@ -36,17 +36,76 @@ internal static class XamlParser
                 if (path == null || path.Length == 0)
                     continue;
 
-                var lineInfo = (IXmlLineInfo)element;
+                var lineInfo = (IXmlLineInfo)attr;
                 var lineNumber = lineInfo.HasLineInfo() ? lineInfo.LineNumber : 0;
+                var columnNumber = lineInfo.HasLineInfo() ? lineInfo.LinePosition : 0;
+
+                var isNonVm = IsInsideNonVmContext(element);
+                string? dataTemplateDataType = null;
+                if (isNonVm)
+                {
+                    dataTemplateDataType = FindDataTemplateDataType(element);
+                }
 
                 bindings.Add(new BindingEntry(
                     path!,
-                    !IsInsideNonVmContext(element),
-                    lineNumber));
+                    !isNonVm || dataTemplateDataType != null,
+                    lineNumber,
+                    columnNumber,
+                    value.Length,
+                    dataTemplateDataType));
             }
         }
 
         return bindings;
+    }
+
+    /// <summary>Finds the DataType attribute on the nearest DataTemplate ancestor.</summary>
+    private static string? FindDataTemplateDataType(XElement element)
+    {
+        var current = element;
+        while (current != null)
+        {
+            var localName = current.Name.LocalName;
+            if (localName == "DataTemplate" || localName == "HierarchicalDataTemplate")
+            {
+                var dataTypeAttr = current.Attribute("DataType");
+                if (dataTypeAttr != null)
+                    return dataTypeAttr.Value;
+            }
+            current = current.Parent;
+        }
+        return null;
+    }
+
+    /// <summary>Extracts xmlns prefix-to-clr-namespace mappings from XAML content.</summary>
+    internal static Dictionary<string, string> ExtractNamespaceMappings(string xamlContent)
+    {
+        var doc = XDocument.Parse(xamlContent);
+        var mappings = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        if (doc.Root == null)
+            return mappings;
+
+        foreach (var attr in doc.Root.Attributes())
+        {
+            if (attr.IsNamespaceDeclaration && attr.Name.Namespace == XNamespace.Xmlns)
+            {
+                var prefix = attr.Name.LocalName;
+                var value = attr.Value;
+                // clr-namespace:MyApp.Models;assembly=MyApp
+                if (value.StartsWith("clr-namespace:", StringComparison.Ordinal))
+                {
+                    var ns = value.Substring("clr-namespace:".Length);
+                    var semiIndex = ns.IndexOf(';');
+                    if (semiIndex >= 0)
+                        ns = ns.Substring(0, semiIndex);
+                    mappings[prefix] = ns;
+                }
+            }
+        }
+
+        return mappings;
     }
 
     /// <summary>DataTemplate-like elements where DataContext is not the root VM.</summary>
@@ -123,14 +182,20 @@ internal static class XamlParser
 /// <summary>Represents a binding entry extracted from XAML.</summary>
 internal sealed class BindingEntry
 {
-    public BindingEntry(string path, bool isRootVmTarget, int lineNumber)
+    public BindingEntry(string path, bool isRootVmTarget, int lineNumber, int columnNumber, int length, string? dataTemplateDataType)
     {
         Path = path;
         IsRootVmTarget = isRootVmTarget;
         LineNumber = lineNumber;
+        ColumnNumber = columnNumber;
+        Length = length;
+        DataTemplateDataType = dataTemplateDataType;
     }
 
     public string Path { get; }
     public bool IsRootVmTarget { get; }
-    public int LineNumber { get; }
+    public int LineNumber { get; }          // 1-based
+    public int ColumnNumber { get; }        // 1-based
+    public int Length { get; }              // binding expression length
+    public string? DataTemplateDataType { get; }  // e.g. "local:RecipeFileItem"
 }

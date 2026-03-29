@@ -1,0 +1,200 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
+using Pane.Analyzers;
+
+namespace Pane.Analyzers.Tests;
+
+public class BindingPropertyAnalyzerTests
+{
+    private static async Task<ImmutableArray<Diagnostic>> RunAnalyzerAsync(
+        string csharpSource,
+        string xamlContent,
+        string xamlFileName = "Views/MainView.xaml")
+    {
+        var syntaxTree = CSharpSyntaxTree.ParseText(csharpSource);
+
+        // Gather references: mscorlib + System.Runtime + System.ObjectModel for ICommand
+        var references = new List<MetadataReference>
+        {
+            MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+        };
+
+        // Add all runtime assemblies to ensure types like ICommand are available
+        var runtimeDir = System.IO.Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+        var runtimeAssembly = System.IO.Path.Combine(runtimeDir, "System.Runtime.dll");
+        if (System.IO.File.Exists(runtimeAssembly))
+            references.Add(MetadataReference.CreateFromFile(runtimeAssembly));
+
+        var compilation = CSharpCompilation.Create(
+            "TestAssembly",
+            new[] { syntaxTree },
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var analyzer = new BindingPropertyAnalyzer();
+        var additionalText = new InMemoryAdditionalText(xamlFileName, xamlContent);
+
+        var compilationWithAnalyzers = compilation.WithAnalyzers(
+            ImmutableArray.Create<DiagnosticAnalyzer>(analyzer),
+            new AnalyzerOptions(ImmutableArray.Create<AdditionalText>(additionalText)));
+
+        var diagnostics = await compilationWithAnalyzers.GetAnalyzerDiagnosticsAsync();
+        return diagnostics;
+    }
+
+    [Fact]
+    public async Task PANE001_ReportedForInvalidProperty()
+    {
+        var cs = @"
+namespace MyApp.ViewModels
+{
+    public class MainViewModel
+    {
+        public string Name { get; set; }
+    }
+}";
+
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <TextBlock Text=""{Binding NonExistent}"" />
+</Window>";
+
+        var diagnostics = await RunAnalyzerAsync(cs, xaml);
+        Assert.Contains(diagnostics, d => d.Id == "PANE001");
+    }
+
+    [Fact]
+    public async Task PANE001_NotReportedForValidProperty()
+    {
+        var cs = @"
+namespace MyApp.ViewModels
+{
+    public class MainViewModel
+    {
+        public string Name { get; set; }
+    }
+}";
+
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <TextBlock Text=""{Binding Name}"" />
+</Window>";
+
+        var diagnostics = await RunAnalyzerAsync(cs, xaml);
+        Assert.DoesNotContain(diagnostics, d => d.Id == "PANE001");
+    }
+
+    [Fact]
+    public async Task PANE002_ReportedForMissingCommand()
+    {
+        var cs = @"
+namespace MyApp.ViewModels
+{
+    public class MainViewModel
+    {
+        public string Name { get; set; }
+    }
+}";
+
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <Button Command=""{Binding SaveCommand}"" />
+</Window>";
+
+        var diagnostics = await RunAnalyzerAsync(cs, xaml);
+        Assert.Contains(diagnostics, d => d.Id == "PANE002");
+    }
+
+    [Fact]
+    public async Task PANE003_ReportedForNonVmContext()
+    {
+        var cs = @"
+namespace MyApp.ViewModels
+{
+    public class MainViewModel
+    {
+        public string Name { get; set; }
+    }
+}";
+
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <DataTemplate>
+    <TextBlock Text=""{Binding ItemName}"" />
+  </DataTemplate>
+</Window>";
+
+        var diagnostics = await RunAnalyzerAsync(cs, xaml);
+        Assert.Contains(diagnostics, d => d.Id == "PANE003");
+    }
+
+    [Fact]
+    public async Task PANE004_ReportedWhenVmNotResolved()
+    {
+        // No VM class provided
+        var cs = @"
+namespace MyApp.Other
+{
+    public class SomeClass { }
+}";
+
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <TextBlock Text=""{Binding Name}"" />
+</Window>";
+
+        var diagnostics = await RunAnalyzerAsync(cs, xaml);
+        Assert.Contains(diagnostics, d => d.Id == "PANE004");
+    }
+
+    [Fact]
+    public async Task ConventionResolver_HasProperty_Integration()
+    {
+        var cs = @"
+namespace MyApp.ViewModels
+{
+    public class MainViewModel
+    {
+        public string Title { get; set; }
+        public int Count { get; set; }
+    }
+}";
+
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <StackPanel>
+    <TextBlock Text=""{Binding Title}"" />
+    <TextBlock Text=""{Binding Count}"" />
+  </StackPanel>
+</Window>";
+
+        var diagnostics = await RunAnalyzerAsync(cs, xaml);
+        Assert.DoesNotContain(diagnostics, d => d.Id == "PANE001");
+        Assert.DoesNotContain(diagnostics, d => d.Id == "PANE002");
+    }
+
+    /// <summary>In-memory AdditionalText implementation for testing.</summary>
+    private sealed class InMemoryAdditionalText : AdditionalText
+    {
+        private readonly SourceText _text;
+        public override string Path { get; }
+
+        public InMemoryAdditionalText(string path, string content)
+        {
+            Path = path;
+            _text = SourceText.From(content);
+        }
+
+        public override SourceText? GetText(System.Threading.CancellationToken cancellationToken = default)
+            => _text;
+    }
+}
