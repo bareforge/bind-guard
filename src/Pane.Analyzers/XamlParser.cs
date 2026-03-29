@@ -47,13 +47,16 @@ internal static class XamlParser
                     dataTemplateDataType = FindDataTemplateDataType(element);
                 }
 
+                var converterKey = ExtractConverterKey(value);
+
                 bindings.Add(new BindingEntry(
                     path!,
                     !isNonVm || dataTemplateDataType != null,
                     lineNumber,
                     columnNumber,
                     value.Length,
-                    dataTemplateDataType));
+                    dataTemplateDataType,
+                    converterKey));
             }
         }
 
@@ -140,6 +143,89 @@ internal static class XamlParser
         return false;
     }
 
+    /// <summary>Extracts the d:DataContext attribute value from the root element.</summary>
+    internal static string? ExtractDesignDataContext(string xamlContent)
+    {
+        var doc = XDocument.Parse(xamlContent);
+        XNamespace d = "http://schemas.microsoft.com/expression/blend/2008";
+        return doc.Root?.Attribute(d + "DataContext")?.Value;
+    }
+
+    /// <summary>
+    /// Parses "{d:DesignInstance Type=prefix:TypeName}" and returns the prefix and type name.
+    /// Returns null if the value doesn't match the expected pattern.
+    /// </summary>
+    internal static (string? prefix, string typeName)? ParseDesignInstanceType(string designDcValue)
+    {
+        // Match patterns like:
+        // {d:DesignInstance Type=vm:MainViewModel}
+        // {d:DesignInstance Type=vm:MainViewModel, IsDesignTimeCreatable=True}
+        var value = designDcValue.Trim();
+        if (!value.StartsWith("{", StringComparison.Ordinal))
+            return null;
+
+        var inner = value.TrimStart('{').TrimEnd('}').Trim();
+
+        // Remove "d:DesignInstance" prefix
+        const string diPrefix = "d:DesignInstance";
+        if (!inner.StartsWith(diPrefix, StringComparison.Ordinal))
+            return null;
+
+        inner = inner.Substring(diPrefix.Length).Trim();
+
+        // Find Type= parameter
+        var parts = inner.Split(',');
+        string? typeValue = null;
+        foreach (var part in parts)
+        {
+            var trimmed = part.Trim();
+            if (trimmed.StartsWith("Type=", StringComparison.Ordinal))
+            {
+                typeValue = trimmed.Substring("Type=".Length).Trim();
+                break;
+            }
+            // First positional argument (no '=' means it's the type)
+            if (!trimmed.Contains("=") && typeValue == null)
+            {
+                typeValue = trimmed;
+            }
+        }
+
+        if (typeValue == null)
+            return null;
+
+        // Parse "prefix:TypeName" or just "TypeName"
+        var colonIdx = typeValue.IndexOf(':');
+        if (colonIdx >= 0)
+        {
+            var prefix = typeValue.Substring(0, colonIdx);
+            var typeName = typeValue.Substring(colonIdx + 1);
+            return (prefix, typeName);
+        }
+
+        return (null, typeValue);
+    }
+
+    /// <summary>
+    /// Extracts resource keys (x:Key values) from a XAML file's resource sections.
+    /// Used to build a resource key set for converter verification.
+    /// </summary>
+    internal static List<string> ExtractResourceKeys(string xamlContent)
+    {
+        var doc = XDocument.Parse(xamlContent);
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var keys = new List<string>();
+
+        foreach (var element in doc.Descendants())
+        {
+            var keyAttr = element.Attribute(x + "Key");
+            if (keyAttr != null)
+                keys.Add(keyAttr.Value);
+        }
+
+        return keys;
+    }
+
     /// <summary>Parses binding path from markup extension syntax.</summary>
     private static string? ExtractBindingPath(string markup)
     {
@@ -177,12 +263,50 @@ internal static class XamlParser
 
         return null;
     }
+
+    /// <summary>Extracts the Converter StaticResource key from a binding markup extension.</summary>
+    internal static string? ExtractConverterKey(string markup)
+    {
+        var inner = markup.Trim();
+        if (inner.StartsWith("{", StringComparison.Ordinal))
+            inner = inner.Substring(1);
+        if (inner.EndsWith("}", StringComparison.Ordinal))
+            inner = inner.Substring(0, inner.Length - 1);
+        inner = inner.Trim();
+
+        if (!inner.StartsWith("Binding", StringComparison.Ordinal))
+            return null;
+
+        inner = inner.Substring("Binding".Length).Trim();
+        if (string.IsNullOrEmpty(inner))
+            return null;
+
+        var parts = inner.Split(',');
+        foreach (var part in parts)
+        {
+            var trimmed = part.Trim();
+            if (trimmed.StartsWith("Converter=", StringComparison.Ordinal))
+            {
+                var converterValue = trimmed.Substring("Converter=".Length).Trim();
+                // Extract StaticResource key: {StaticResource FooConverter}
+                if (converterValue.StartsWith("{StaticResource", StringComparison.Ordinal))
+                {
+                    var srInner = converterValue.TrimStart('{').TrimEnd('}').Trim();
+                    var spaceIdx = srInner.IndexOf(' ');
+                    if (spaceIdx >= 0)
+                        return srInner.Substring(spaceIdx + 1).Trim();
+                }
+            }
+        }
+
+        return null;
+    }
 }
 
 /// <summary>Represents a binding entry extracted from XAML.</summary>
 internal sealed class BindingEntry
 {
-    public BindingEntry(string path, bool isRootVmTarget, int lineNumber, int columnNumber, int length, string? dataTemplateDataType)
+    public BindingEntry(string path, bool isRootVmTarget, int lineNumber, int columnNumber, int length, string? dataTemplateDataType, string? converterResourceKey = null)
     {
         Path = path;
         IsRootVmTarget = isRootVmTarget;
@@ -190,6 +314,7 @@ internal sealed class BindingEntry
         ColumnNumber = columnNumber;
         Length = length;
         DataTemplateDataType = dataTemplateDataType;
+        ConverterResourceKey = converterResourceKey;
     }
 
     public string Path { get; }
@@ -198,4 +323,5 @@ internal sealed class BindingEntry
     public int ColumnNumber { get; }        // 1-based
     public int Length { get; }              // binding expression length
     public string? DataTemplateDataType { get; }  // e.g. "local:RecipeFileItem"
+    public string? ConverterResourceKey { get; }  // e.g. "BoolToVisibilityConverter"
 }

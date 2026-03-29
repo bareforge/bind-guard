@@ -58,8 +58,19 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
         description: "The ViewModel type could not be resolved from the compilation.",
         customTags: new[] { WellKnownDiagnosticTags.CompilationEnd });
 
+    /// <summary>PANE005: Converter resource not found.</summary>
+    public static readonly DiagnosticDescriptor ConverterNotFound = new DiagnosticDescriptor(
+        id: "PANE005",
+        title: "Converter resource not found",
+        messageFormat: "Converter resource '{0}' not found in XAML resources",
+        category: "Pane.Binding",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "The binding references a StaticResource converter that could not be found in App.xaml or merged resource dictionaries.",
+        customTags: new[] { WellKnownDiagnosticTags.CompilationEnd });
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        ImmutableArray.Create(PropertyNotFound, CommandNotFound, SkippedBinding, UnresolvedVm);
+        ImmutableArray.Create(PropertyNotFound, CommandNotFound, SkippedBinding, UnresolvedVm, ConverterNotFound);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -73,6 +84,9 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
     {
         var additionalFiles = context.Options.AdditionalFiles;
 
+        // Build resource key set from App.xaml (if present among additional files)
+        var resourceKeys = BuildResourceKeySet(additionalFiles, context.CancellationToken);
+
         foreach (var file in additionalFiles)
         {
             if (!file.Path.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase))
@@ -83,24 +97,67 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
                 continue;
 
             var xamlContent = sourceText.ToString();
-            AnalyzeXamlFile(context, file, sourceText, xamlContent);
+            AnalyzeXamlFile(context, file, sourceText, xamlContent, resourceKeys);
         }
+    }
+
+    /// <summary>
+    /// Builds a set of resource keys from App.xaml and any ResourceDictionary XAML files
+    /// found in additional files.
+    /// </summary>
+    private static HashSet<string> BuildResourceKeySet(
+        ImmutableArray<AdditionalText> additionalFiles,
+        System.Threading.CancellationToken cancellationToken)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var file in additionalFiles)
+        {
+            if (!file.Path.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            // Parse App.xaml and ResourceDictionary files for resource keys
+            var fileName = System.IO.Path.GetFileName(file.Path);
+            var isAppXaml = fileName.Equals("App.xaml", StringComparison.OrdinalIgnoreCase);
+
+            var sourceText = file.GetText(cancellationToken);
+            if (sourceText == null)
+                continue;
+
+            var content = sourceText.ToString();
+
+            try
+            {
+                var extractedKeys = XamlParser.ExtractResourceKeys(content);
+                foreach (var key in extractedKeys)
+                    keys.Add(key);
+            }
+            catch
+            {
+                // Ignore parse failures
+            }
+        }
+
+        return keys;
     }
 
     private static void AnalyzeXamlFile(
         CompilationAnalysisContext context,
         AdditionalText file,
         Microsoft.CodeAnalysis.Text.SourceText sourceText,
-        string xamlContent)
+        string xamlContent,
+        HashSet<string> resourceKeys)
     {
         string? xClass;
         List<BindingEntry> bindings;
         Dictionary<string, string> nsMappings;
+        string? designDcValue;
         try
         {
             xClass = XamlParser.ExtractXClass(xamlContent);
             bindings = XamlParser.ExtractBindings(xamlContent);
             nsMappings = XamlParser.ExtractNamespaceMappings(xamlContent);
+            designDcValue = XamlParser.ExtractDesignDataContext(xamlContent);
         }
         catch
         {
@@ -111,13 +168,23 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
         if (string.IsNullOrEmpty(xClass))
             return;
 
-        var vmName = ConventionResolver.ResolveViewModelName(xClass!);
-        var vmType = context.Compilation.GetTypeByMetadataName(vmName);
+        // Try d:DesignInstance first, then fall back to convention
+        INamedTypeSymbol? vmType = null;
+        if (designDcValue != null)
+        {
+            vmType = ResolveDesignInstanceType(designDcValue, nsMappings, context.Compilation);
+        }
+
         if (vmType == null)
         {
-            var loc = CreateLocation(file, sourceText, 1, 1, 0);
-            context.ReportDiagnostic(Diagnostic.Create(UnresolvedVm, loc, vmName));
-            return;
+            var vmName = ConventionResolver.ResolveViewModelName(xClass!);
+            vmType = context.Compilation.GetTypeByMetadataName(vmName);
+            if (vmType == null)
+            {
+                var loc = CreateLocation(file, sourceText, 1, 1, 0);
+                context.ReportDiagnostic(Diagnostic.Create(UnresolvedVm, loc, vmName));
+                return;
+            }
         }
 
         foreach (var binding in bindings)
@@ -134,6 +201,7 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
                 if (dtType != null)
                 {
                     VerifyBinding(context, binding, dtType, loc);
+                    VerifyConverter(context, binding, resourceKeys, loc);
                     continue;
                 }
                 // Could not resolve DataType; report as skipped
@@ -149,6 +217,7 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
             }
 
             VerifyBinding(context, binding, vmType, loc);
+            VerifyConverter(context, binding, resourceKeys, loc);
         }
     }
 
@@ -164,6 +233,57 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
             var descriptor = isCommand ? CommandNotFound : PropertyNotFound;
             context.ReportDiagnostic(Diagnostic.Create(descriptor, loc, binding.Path, targetType.ToDisplayString()));
         }
+    }
+
+    /// <summary>
+    /// Verifies that if the binding uses a StaticResource converter, the resource key exists.
+    /// </summary>
+    private static void VerifyConverter(
+        CompilationAnalysisContext context,
+        BindingEntry binding,
+        HashSet<string> resourceKeys,
+        Location loc)
+    {
+        if (binding.ConverterResourceKey == null)
+            return;
+
+        if (resourceKeys.Count == 0)
+            return; // No resource info available; skip check
+
+        if (!resourceKeys.Contains(binding.ConverterResourceKey))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                ConverterNotFound, loc, binding.ConverterResourceKey));
+        }
+    }
+
+    /// <summary>
+    /// Resolves a d:DesignInstance Type value to a type symbol.
+    /// Supports "{d:DesignInstance Type=prefix:TypeName}" form.
+    /// </summary>
+    private static INamedTypeSymbol? ResolveDesignInstanceType(
+        string designDcValue,
+        Dictionary<string, string> nsMappings,
+        Compilation compilation)
+    {
+        var typeInfo = XamlParser.ParseDesignInstanceType(designDcValue);
+        if (typeInfo == null)
+            return null;
+
+        var prefix = typeInfo.Value.prefix;
+        var typeName = typeInfo.Value.typeName;
+
+        if (prefix != null)
+        {
+            if (!nsMappings.TryGetValue(prefix, out var clrNamespace))
+                return null;
+
+            var fullName = clrNamespace + "." + typeName;
+            return compilation.GetTypeByMetadataName(fullName);
+        }
+
+        // No prefix — try as fully qualified name
+        return compilation.GetTypeByMetadataName(typeName);
     }
 
     /// <summary>

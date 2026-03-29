@@ -6,7 +6,7 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
 
     <!-- Version SSoT -->
-    <VersionPrefix>0.0.12</VersionPrefix>
+    <VersionPrefix>0.0.13</VersionPrefix>
 
     <!-- NuGet パッケージ共通設定 -->
     <Authors>pane contributors</Authors>
