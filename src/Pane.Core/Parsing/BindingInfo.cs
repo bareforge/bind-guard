@@ -41,12 +41,16 @@ public record BindingInfo
     /// <summary>行番号（概算）</summary>
     public int LineNumber { get; init; }
 
-    /// <summary>DataTemplate/ItemTemplate/HierarchicalDataTemplate内のバインディングか</summary>
-    public bool IsInsideDataTemplate { get; init; }
+    /// <summary>DataTemplate/Setter/GridViewColumn等、DataContextがルートVMではない文脈内のバインディングか</summary>
+    public bool IsInsideNonVmContext { get; init; }
 
     /// <summary>DataContextバインディングか（RelativeSource/ElementName/TemplateBindingなし）</summary>
     public bool IsDataContextBinding =>
-        ElementName is null && RelativeSource is null && !IsTemplateBinding && !IsInsideDataTemplate;
+        ElementName is null && RelativeSource is null && !IsTemplateBinding;
+
+    /// <summary>ルートVMに対する検証対象か（DataContextバインディングかつ非VM文脈の外）</summary>
+    public bool IsRootVmValidationTarget =>
+        IsDataContextBinding && !IsInsideNonVmContext;
 
     /// <summary>祖先のDataContextへのバインディングか（RelativeSource AncestorType + DataContext.* パス）</summary>
     public bool IsAncestorDataContextBinding =>

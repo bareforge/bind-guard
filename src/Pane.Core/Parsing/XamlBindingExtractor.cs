@@ -19,16 +19,16 @@ public class XamlBindingExtractor
         "DataTemplate", "ItemTemplate", "HierarchicalDataTemplate",
         "CellTemplate", "CellEditingTemplate", "HeaderTemplate",
         "ContentTemplate", "ItemContainerStyle",
-        // Style/Setter内もDataContext不明（TreeViewItem.IsExpanded等）
-        "Style", "Setter",
+        // Setter.Value内もDataContext不明（TreeViewItem.IsExpanded等）
+        "Setter",
         // GridViewColumn/DataGridColumn内のバインディングはItemsSourceの要素型
         "GridViewColumn",
         "DataGridTextColumn", "DataGridCheckBoxColumn", "DataGridComboBoxColumn",
         "DataGridHyperlinkColumn", "DataGridTemplateColumn",
     };
 
-    /// <summary>要素がDataTemplate系の中にあるか、または要素自身がDataContext変更要素かどうか判定</summary>
-    private static bool IsInsideDataTemplate(XElement element)
+    /// <summary>要素がDataTemplate/Setter/GridViewColumn等、ルートVMではない文脈内にあるか判定</summary>
+    private static bool IsInsideNonVmContext(XElement element)
     {
         // 要素自身もチェック（GridViewColumn の DisplayMemberBinding 等）
         var current = element;
@@ -89,7 +89,7 @@ public class XamlBindingExtractor
                     ElementName = elementNameAttr?.Value,
                     RelativeSource = relativeSourceAttr?.Value,
                     RelativeSourceDetail = relativeSourceDetail,
-                    IsInsideDataTemplate = IsInsideDataTemplate(element),
+                    IsInsideNonVmContext = IsInsideNonVmContext(element),
                     SourceElement = sourceElem,
                     TargetProperty = targetProp,
                     LineNumber = lineInfo.HasLineInfo() ? lineInfo.LineNumber : 0,
@@ -149,7 +149,7 @@ public class XamlBindingExtractor
                         ElementName = elementNameAttr?.Value,
                         RelativeSource = relativeSourceAttr?.Value,
                         RelativeSourceDetail = relativeSourceDetail,
-                        IsInsideDataTemplate = IsInsideDataTemplate(element),
+                        IsInsideNonVmContext = IsInsideNonVmContext(element),
                         SourceElement = parentProp,
                         TargetProperty = targetProp,
                         LineNumber = childLineInfo.HasLineInfo() ? childLineInfo.LineNumber : 0,
@@ -168,7 +168,7 @@ public class XamlBindingExtractor
                     var parsed = BindingMarkupParser.ParseTemplateBinding(value);
                     bindings.Add(parsed with
                     {
-                        IsInsideDataTemplate = IsInsideDataTemplate(element),
+                        IsInsideNonVmContext = IsInsideNonVmContext(element),
                         SourceElement = elementName,
                         TargetProperty = attr.Name.LocalName,
                         LineNumber = lineInfo.HasLineInfo() ? lineInfo.LineNumber : 0,
@@ -182,7 +182,7 @@ public class XamlBindingExtractor
                 var parsedBinding = BindingMarkupParser.Parse(value);
                 bindings.Add(parsedBinding with
                 {
-                    IsInsideDataTemplate = IsInsideDataTemplate(element),
+                    IsInsideNonVmContext = IsInsideNonVmContext(element),
                     SourceElement = elementName,
                     TargetProperty = attr.Name.LocalName,
                     LineNumber = lineInfo.HasLineInfo() ? lineInfo.LineNumber : 0,

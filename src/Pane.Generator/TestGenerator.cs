@@ -65,12 +65,12 @@ public class TestGenerator
                 TestClassName = className,
                 Version = "0.0.4",
                 PropertyBindings = bindings
-                    .Where(b => b.IsDataContextBinding && b.TargetProperty != "Command")
+                    .Where(b => b.IsRootVmValidationTarget && b.TargetProperty != "Command")
                     .Select(b => b.Path)
                     .Distinct()
                     .ToList(),
                 CommandBindings = bindings
-                    .Where(b => b.IsDataContextBinding && b.TargetProperty == "Command")
+                    .Where(b => b.IsRootVmValidationTarget && b.TargetProperty == "Command")
                     .Select(b => b.Path)
                     .Distinct()
                     .ToList(),

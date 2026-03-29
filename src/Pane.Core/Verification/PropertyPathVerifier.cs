@@ -89,7 +89,7 @@ public class PropertyPathVerifier
                 }
             }
 
-            if (!binding.IsDataContextBinding)
+            if (!binding.IsRootVmValidationTarget)
             {
                 results.Add(new VerificationResult
                 {
