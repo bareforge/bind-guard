@@ -14,6 +14,16 @@ public class CommandVerifier
         var prop = viewModelType.GetProperty(commandPath, BindingFlags.Public | BindingFlags.Instance);
         if (prop is not null)
         {
+            if (!ImplementsICommand(prop.PropertyType))
+            {
+                return new VerificationResult
+                {
+                    PropertyPath = commandPath,
+                    IsValid = false,
+                    ErrorMessage = $"Property '{commandPath}' on type '{viewModelType.Name}' does not implement ICommand",
+                };
+            }
+
             return new VerificationResult
             {
                 PropertyPath = commandPath,
@@ -61,5 +71,13 @@ public class CommandVerifier
         }
 
         return false;
+    }
+
+    /// <summary>ICommandの実装チェック（名前ベースでWPFハード依存を回避）</summary>
+    private static bool ImplementsICommand(Type type)
+    {
+        return type.GetInterfaces().Any(i =>
+            i.Name == "ICommand" &&
+            (i.Namespace == "System.Windows.Input" || i.FullName == "System.Windows.Input.ICommand"));
     }
 }

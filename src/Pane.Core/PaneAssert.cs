@@ -18,6 +18,7 @@ public class PaneAssertBuilder
     private readonly List<Assembly> _converterAssemblies = new();
     private readonly List<string> _resourcePaths = new();
     private readonly Dictionary<string, Type> _ancestorContexts = new();
+    private readonly Dictionary<string, Type> _expectedConverterTypes = new();
 
     public PaneAssertBuilder(string xamlPath) => _xamlPath = xamlPath;
     public PaneAssertBuilder WithViewModel<T>() { _viewModelType = typeof(T); return this; }
@@ -43,6 +44,7 @@ public class PaneAssertBuilder
     public PaneAssertBuilder HasConverter(string converterKey, Type expectedType)
     {
         _expectedConverters.Add(converterKey);
+        _expectedConverterTypes[converterKey] = expectedType;
         return this;
     }
 
@@ -99,6 +101,18 @@ public class PaneAssertBuilder
             if (!extractedPaths.Contains(expected))
                 throw new PaneVerificationException(
                     $"Expected command binding '{expected}' was not found in XAML '{_xamlPath}'.", report);
+        }
+
+        // HasConverter() で指定されたコンバーターが実際に使われているか検証
+        var extractedConverters = report.Bindings
+            .Where(b => b.ConverterKey is not null)
+            .Select(b => b.ConverterKey!)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var expected in _expectedConverters)
+        {
+            if (!extractedConverters.Contains(expected))
+                throw new PaneVerificationException(
+                    $"Expected converter '{expected}' was not found in XAML '{_xamlPath}'.", report);
         }
 
         return report;

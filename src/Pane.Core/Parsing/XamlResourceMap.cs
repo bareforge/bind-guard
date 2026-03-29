@@ -21,6 +21,20 @@ public class XamlResourceMap
         var doc = XDocument.Parse(xamlContent);
         var resources = new Dictionary<string, string>(StringComparer.Ordinal);
 
+        // ルート要素が ResourceDictionary の場合、直接 x:Key 付き要素を検索
+        if (doc.Root?.Name.LocalName == "ResourceDictionary")
+        {
+            foreach (var child in doc.Root.Elements())
+            {
+                var keyAttr = child.Attribute(XNs + "Key");
+                if (keyAttr is null) continue;
+
+                var typeName = ResolveClrTypeName(child);
+                if (typeName is not null)
+                    resources[keyAttr.Value] = typeName;
+            }
+        }
+
         // *.Resources 要素内の x:Key 付き要素を検索
         foreach (var element in doc.Descendants())
         {
@@ -66,10 +80,10 @@ public class XamlResourceMap
             return $"{clrNs}.{localName}";
         }
 
-        // デフォルトWPF名前空間の場合はSystem.Windows名前空間と仮定
+        // デフォルトWPF名前空間の場合はLocalNameのみ返す（型は複数名前空間に分散するため）
         if (ns == "http://schemas.microsoft.com/winfx/2006/xaml/presentation")
         {
-            return $"System.Windows.{localName}";
+            return localName;
         }
 
         return localName;

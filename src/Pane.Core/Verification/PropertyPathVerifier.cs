@@ -110,7 +110,13 @@ public class PropertyPathVerifier
             // コンバーター検証（指定時）
             if (binding.ConverterKey is not null && converterVerifier is not null && resourceMap is not null)
             {
-                results.Add(converterVerifier.VerifyConverter(binding.ConverterKey, resourceMap));
+                var converterResult = converterVerifier.VerifyConverter(binding.ConverterKey, resourceMap);
+                results.Add(converterResult with
+                {
+                    SourceElement = binding.SourceElement,
+                    TargetProperty = binding.TargetProperty,
+                    LineNumber = binding.LineNumber,
+                });
             }
         }
 

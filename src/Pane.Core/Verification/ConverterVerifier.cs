@@ -80,6 +80,18 @@ public class ConverterVerifier
             var type = assembly.GetType(fullTypeName);
             if (type is not null) return type;
         }
+
+        // 名前空間なしの場合、型名でアセンブリをスキャン
+        if (!fullTypeName.Contains('.'))
+        {
+            foreach (var assembly in _assemblies)
+            {
+                var type = assembly.GetExportedTypes()
+                    .FirstOrDefault(t => t.Name == fullTypeName);
+                if (type is not null) return type;
+            }
+        }
+
         return null;
     }
 
