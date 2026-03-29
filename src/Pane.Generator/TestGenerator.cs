@@ -20,8 +20,11 @@ public class TestGenerator
         var warnings = new List<string>();
         var skipped = 0;
 
+        var projectName = File.Exists(options.ProjectPath)
+            ? Path.GetFileNameWithoutExtension(options.ProjectPath)
+            : Path.GetFileName(projectDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
         var testNamespace = options.TestNamespace
-            ?? Path.GetFileNameWithoutExtension(projectDir) + ".Tests.Generated";
+            ?? projectName + ".Tests.Generated";
 
         Directory.CreateDirectory(options.OutputDirectory);
 
@@ -39,7 +42,11 @@ public class TestGenerator
 
             var bindings = extractor.Extract(xamlFile);
             var relativePath = Path.GetRelativePath(projectDir, xamlFile);
-            var className = Path.GetFileNameWithoutExtension(xamlFile) + "BindingTests";
+            var relativeDir = Path.GetDirectoryName(relativePath) ?? "";
+            var prefix = relativeDir.Length > 0
+                ? relativeDir.Replace(Path.DirectorySeparatorChar, '_').Replace(Path.AltDirectorySeparatorChar, '_') + "_"
+                : "";
+            var className = prefix + Path.GetFileNameWithoutExtension(xamlFile) + "BindingTests";
             var outputPath = Path.Combine(options.OutputDirectory, className + ".cs");
 
             if (File.Exists(outputPath) && !options.Overwrite)
@@ -52,8 +59,8 @@ public class TestGenerator
             var model = new LiteTestModel
             {
                 XamlRelativePath = relativePath,
-                XamlAbsolutePath = Path.GetFullPath(xamlFile),
-                ViewModelFullName = vmType.FullName!,
+                XamlAbsolutePath = relativePath,
+                ViewModelFullName = vmType.FullName!.Replace('+', '.'),
                 TestNamespace = testNamespace,
                 TestClassName = className,
                 Version = "0.0.4",

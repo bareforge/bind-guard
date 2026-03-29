@@ -53,7 +53,15 @@ return 0;
 static string? GetArg(string[] args, string key)
 {
     var idx = Array.IndexOf(args, key);
-    return idx >= 0 && idx + 1 < args.Length ? args[idx + 1] : null;
+    if (idx < 0 || idx + 1 >= args.Length)
+        return null;
+    var value = args[idx + 1];
+    if (value.StartsWith("--"))
+    {
+        Console.Error.WriteLine($"Error: option '{key}' requires a value.");
+        Environment.Exit(1);
+    }
+    return value;
 }
 
 static string? GetArgOrNull(string[] args, string key) => GetArg(args, key);
@@ -64,7 +72,15 @@ static List<string> GetArgs(string[] args, string key)
     for (var i = 0; i < args.Length - 1; i++)
     {
         if (args[i] == key)
-            values.Add(args[i + 1]);
+        {
+            var value = args[i + 1];
+            if (value.StartsWith("--"))
+            {
+                Console.Error.WriteLine($"Error: option '{key}' requires a value.");
+                Environment.Exit(1);
+            }
+            values.Add(value);
+        }
     }
     return values;
 }
