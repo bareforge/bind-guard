@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Xml.Linq;
 using Pane.Parsing;
 using Pane.Resolution;
 using Pane.Verification;
@@ -43,23 +44,61 @@ public class ProjectAnalyzerBuilder
 
         foreach (var xamlFile in xamlFiles)
         {
-            var xamlInfo = XamlFileInfo.FromFile(xamlFile);
-            var vmType = resolver.Resolve(xamlInfo);
-
-            if (vmType is null)
+            try
             {
-                unresolved.Add(xamlFile);
-                continue;
-            }
+                // Skip non-View XAML files (ResourceDictionary, files without x:Class)
+                if (IsNonViewXaml(xamlFile))
+                    continue;
 
-            var xamlContent = File.ReadAllText(xamlFile);
-            var extractor = new XamlBindingExtractor();
-            var bindings = extractor.ExtractFromString(xamlContent);
-            var verifier = new PropertyPathVerifier();
-            var results = verifier.VerifyAll(vmType, bindings);
-            reports.Add(new AnalysisReport(xamlFile, vmType, bindings, results));
+                var xamlInfo = XamlFileInfo.FromFile(xamlFile);
+                var vmType = resolver.Resolve(xamlInfo);
+
+                if (vmType is null)
+                {
+                    unresolved.Add(xamlFile);
+                    continue;
+                }
+
+                var xamlContent = File.ReadAllText(xamlFile);
+                var extractor = new XamlBindingExtractor();
+                var bindings = extractor.ExtractFromString(xamlContent);
+                var verifier = new PropertyPathVerifier();
+                var results = verifier.VerifyAll(vmType, bindings);
+                reports.Add(new AnalysisReport(xamlFile, vmType, bindings, results));
+            }
+            catch (Exception)
+            {
+                // File failed to parse or analyze; treat as unresolved rather than crashing
+                unresolved.Add(xamlFile);
+            }
         }
 
         return new ProjectAnalysisReport(reports, unresolved);
+    }
+
+    private static bool IsNonViewXaml(string xamlFilePath)
+    {
+        try
+        {
+            var doc = XDocument.Load(xamlFilePath);
+            var root = doc.Root;
+            if (root is null) return true;
+
+            // Skip ResourceDictionary files
+            if (root.Name.LocalName == "ResourceDictionary")
+                return true;
+
+            // Skip files without x:Class (they can't have a ViewModel)
+            var xNs = (XNamespace)"http://schemas.microsoft.com/winfx/2006/xaml";
+            if (root.Attribute(xNs + "Class") is null)
+                return true;
+
+            return false;
+        }
+        catch
+        {
+            // If we can't parse, let the main loop handle it
+            return false;
+        }
     }
 }

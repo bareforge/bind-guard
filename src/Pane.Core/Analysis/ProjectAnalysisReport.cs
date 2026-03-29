@@ -5,7 +5,8 @@ public class ProjectAnalysisReport
     public IReadOnlyList<AnalysisReport> Reports { get; }
     public IReadOnlyList<string> UnresolvedXamlFiles { get; }
 
-    public bool AllValid => Reports.All(r => r.AllBindingsValid);
+    public bool HasUnresolved => UnresolvedXamlFiles.Count > 0;
+    public bool AllValid => !HasUnresolved && Reports.All(r => r.AllBindingsValid);
     public IEnumerable<AnalysisReport> WithErrors => Reports.Where(r => !r.AllBindingsValid);
 
     public ProjectAnalysisReport(

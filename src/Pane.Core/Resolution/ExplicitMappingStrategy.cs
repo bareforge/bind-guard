@@ -12,6 +12,16 @@ public class ExplicitMappingStrategy : IDataContextStrategy
 
     public Type? Resolve(XamlFileInfo xamlInfo, IEnumerable<Assembly> searchAssemblies)
     {
+        // Try normalized relative path first (more specific, avoids collisions)
+        var normalizedPath = xamlInfo.FilePath.Replace('\\', '/');
+        foreach (var key in _mappings.Keys)
+        {
+            var normalizedKey = key.Replace('\\', '/');
+            if (normalizedPath.EndsWith(normalizedKey, StringComparison.OrdinalIgnoreCase))
+                return _mappings[key];
+        }
+
+        // Fall back to filename-only match
         if (_mappings.TryGetValue(Path.GetFileName(xamlInfo.FilePath), out var type))
             return type;
         if (xamlInfo.XClass is not null && _mappings.TryGetValue(xamlInfo.XClass, out type))
