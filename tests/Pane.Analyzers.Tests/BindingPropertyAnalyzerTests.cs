@@ -182,6 +182,121 @@ namespace MyApp.ViewModels
         Assert.DoesNotContain(diagnostics, d => d.Id == "PANE002");
     }
 
+    [Fact]
+    public async Task PANE001_NotReportedForRelativeSourceBinding()
+    {
+        var cs = @"
+namespace MyApp.ViewModels
+{
+    public class MainViewModel
+    {
+        public string Name { get; set; }
+    }
+}";
+
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <TextBlock Text=""{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Window}}"" />
+</Window>";
+
+        var diagnostics = await RunAnalyzerAsync(cs, xaml);
+        // RelativeSource binding should NOT be verified against the VM
+        Assert.DoesNotContain(diagnostics, d => d.Id == "PANE001");
+    }
+
+    [Fact]
+    public async Task PANE001_NotReportedForElementNameBinding()
+    {
+        var cs = @"
+namespace MyApp.ViewModels
+{
+    public class MainViewModel
+    {
+        public string Name { get; set; }
+    }
+}";
+
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <TextBlock Text=""{Binding Path=Text, ElementName=myTextBox}"" />
+</Window>";
+
+        var diagnostics = await RunAnalyzerAsync(cs, xaml);
+        // ElementName binding should NOT be verified against the VM
+        Assert.DoesNotContain(diagnostics, d => d.Id == "PANE001");
+    }
+
+    [Fact]
+    public async Task FullPipeline_InvalidBinding_ReportsPANE001()
+    {
+        // Integration test: full analyzer pipeline with VM class + XAML containing invalid binding
+        var cs = @"
+namespace MyApp.ViewModels
+{
+    public class MainViewModel
+    {
+        public string Title { get; set; }
+        public int Count { get; set; }
+    }
+}";
+
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <StackPanel>
+    <TextBlock Text=""{Binding Title}"" />
+    <TextBlock Text=""{Binding Count}"" />
+    <TextBlock Text=""{Binding DoesNotExist}"" />
+  </StackPanel>
+</Window>";
+
+        var diagnostics = await RunAnalyzerAsync(cs, xaml);
+
+        // Valid properties should pass
+        var pane001 = diagnostics.Where(d => d.Id == "PANE001").ToList();
+        Assert.Single(pane001);
+        Assert.Contains("DoesNotExist", pane001[0].GetMessage());
+        Assert.Contains("MainViewModel", pane001[0].GetMessage());
+
+        // Valid bindings should not trigger warnings
+        Assert.DoesNotContain(diagnostics, d => d.Id == "PANE001" && d.GetMessage().Contains("Title"));
+        Assert.DoesNotContain(diagnostics, d => d.Id == "PANE001" && d.GetMessage().Contains("Count"));
+    }
+
+    [Fact]
+    public async Task FindMember_RejectsFieldOnlyMembers()
+    {
+        // Fields should not be accepted as valid binding targets
+        var cs = @"
+namespace MyApp.ViewModels
+{
+    public class MainViewModel
+    {
+        public string ValidProperty { get; set; }
+        public string _backingField;
+    }
+}";
+
+        var xaml = @"<Window x:Class=""MyApp.Views.MainView""
+  xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <StackPanel>
+    <TextBlock Text=""{Binding ValidProperty}"" />
+    <TextBlock Text=""{Binding _backingField}"" />
+  </StackPanel>
+</Window>";
+
+        var diagnostics = await RunAnalyzerAsync(cs, xaml);
+
+        // Property should pass
+        Assert.DoesNotContain(diagnostics, d => d.Id == "PANE001" && d.GetMessage().Contains("ValidProperty"));
+
+        // Field should be reported as not found
+        Assert.Contains(diagnostics, d => d.Id == "PANE001" && d.GetMessage().Contains("_backingField"));
+    }
+
     /// <summary>In-memory AdditionalText implementation for testing.</summary>
     private sealed class InMemoryAdditionalText : AdditionalText
     {

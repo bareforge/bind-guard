@@ -47,11 +47,17 @@ internal static class XamlParser
                     dataTemplateDataType = FindDataTemplateDataType(element);
                 }
 
+                // Bindings that explicitly set RelativeSource, ElementName, or Source=
+                // target a non-VM object and should not be verified against the root VM.
+                var isNonVmBinding = value.IndexOf("RelativeSource", StringComparison.Ordinal) >= 0
+                    || value.IndexOf("ElementName", StringComparison.Ordinal) >= 0
+                    || value.IndexOf("Source=", StringComparison.Ordinal) >= 0;
+
                 var converterKey = ExtractConverterKey(value);
 
                 bindings.Add(new BindingEntry(
                     path!,
-                    !isNonVm || dataTemplateDataType != null,
+                    !isNonVmBinding && (!isNonVm || dataTemplateDataType != null),
                     lineNumber,
                     columnNumber,
                     value.Length,

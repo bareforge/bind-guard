@@ -134,7 +134,8 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
             }
             catch
             {
-                // Ignore parse failures
+                // Malformed XAML is not our concern — the XAML compiler owns that.
+                // We skip the file and continue collecting keys from other files.
             }
         }
 
@@ -161,7 +162,9 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
         }
         catch
         {
-            // If XAML parsing fails, skip this file silently
+            // Invalid or malformed XAML in the project is not the analyzer's problem.
+            // The XAML compiler will report its own errors. Swallowing here avoids
+            // crashing the analyzer pipeline on files the user hasn't finished editing.
             return;
         }
 
@@ -312,6 +315,9 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
         }
         catch
         {
+            // Line/column arithmetic can fail if the XAML was modified between
+            // parsing and location creation. Fall back to Location.None rather
+            // than crashing the analyzer.
             return Location.None;
         }
     }
@@ -392,8 +398,10 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
         var current = type;
         while (current != null)
         {
+            // Only accept properties — fields are not valid WPF binding targets.
             var member = current.GetMembers(name)
-                .FirstOrDefault(m => m.Kind == SymbolKind.Property || m.Kind == SymbolKind.Field);
+                .OfType<IPropertySymbol>()
+                .FirstOrDefault();
 
             if (member != null)
                 return member;
@@ -409,7 +417,6 @@ public sealed class BindingPropertyAnalyzer : DiagnosticAnalyzer
         return member switch
         {
             IPropertySymbol prop => prop.Type as INamedTypeSymbol,
-            IFieldSymbol field => field.Type as INamedTypeSymbol,
             _ => null,
         };
     }
