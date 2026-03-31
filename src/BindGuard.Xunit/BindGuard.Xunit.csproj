@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0-windows;net9.0-windows;net10.0-windows</TargetFrameworks>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>BindGuard.Xunit</RootNamespace>
+    <PackageId>BindGuard.Xunit</PackageId>
+    <Description>xUnit integration for BindGuard. [BindGuardFact] attribute for STA thread WPF testing.</Description>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BindGuard.Core\BindGuard.Core.csproj" />
+    <ProjectReference Include="..\BindGuard.Wpf\BindGuard.Wpf.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.core" Version="2.9.3" />
+    <PackageReference Include="xunit.extensibility.execution" Version="2.9.3" />
+  </ItemGroup>
+</Project>

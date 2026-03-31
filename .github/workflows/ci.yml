@@ -9,7 +9,7 @@ on:
 jobs:
   test-core:
     # Ideally this would run on ubuntu-latest to validate cross-platform support,
-    # but Pane.Core.Tests uses UseWPF=true (for converter tests like SampleBoolConverter)
+    # but BindGuard.Core.Tests uses UseWPF=true (for converter tests like SampleBoolConverter)
     # and targets net9.0-windows, so it requires a Windows runner.
     runs-on: windows-latest
     steps:
@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet test tests/Pane.Core.Tests --configuration Release
+      - run: dotnet test tests/BindGuard.Core.Tests --configuration Release
 
   test-wpf:
     runs-on: windows-latest
@@ -26,11 +26,20 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet test tests/Pane.Wpf.Tests --configuration Release
+      - run: dotnet test tests/BindGuard.Wpf.Tests --configuration Release
+
+  test-analyzers:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet test tests/BindGuard.Analyzers.Tests --configuration Release
 
   pack:
     runs-on: windows-latest
-    needs: [test-core, test-wpf]
+    needs: [test-core, test-wpf, test-analyzers]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4

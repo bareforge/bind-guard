@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0-windows;net9.0-windows;net10.0-windows</TargetFrameworks>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>BindGuard.Wpf</RootNamespace>
+    <PackageId>BindGuard.Wpf</PackageId>
+    <Description>WPF runtime binding evaluation. Off-screen window approach for full binding verification.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BindGuard.Core\BindGuard.Core.csproj" />
+  </ItemGroup>
+</Project>

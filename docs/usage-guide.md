@@ -1,135 +1,146 @@
-# Pane Usage Guide
+# BindGuard Usage Guide
 
-## 基本的な使い方
+**[日本語](usage-guide.ja.md)** | English
 
-### Mode 1: 静的解析テスト
+## Installation
+
+### Analyzer (zero-config, recommended)
+
+```xml
+<PackageReference Include="BindGuard.Analyzers" Version="0.0.15" />
+```
+
+No further setup needed. XAML files are registered automatically via MSBuild targets.
+
+### Runtime Evaluation Tests (Windows only)
+
+```xml
+<PackageReference Include="BindGuard.Wpf" Version="0.0.15" />
+<PackageReference Include="BindGuard.Xunit" Version="0.0.15" />
+```
+
+---
+
+## Analyzer (BG001–BG005)
+
+The Roslyn Analyzer runs at build time with no test code required. Diagnostics appear in the IDE Error List and `dotnet build` output.
+
+### Diagnostic Rules
+
+| Rule | Severity | Description |
+|------|----------|-------------|
+| BG001 | Warning | Binding property not found on ViewModel |
+| BG002 | Warning | Command not found on ViewModel |
+| BG003 | Info | Binding in non-VM context (skipped) |
+| BG004 | Info | ViewModel type not resolved |
+| BG005 | Warning | Converter resource not found |
+
+### How It Works
+
+1. MSBuild targets automatically register all `<Page>` and `<ApplicationDefinition>` XAML files as `AdditionalFiles` for the analyzer
+2. The analyzer parses each XAML file, extracts `{Binding}` expressions, and resolves the ViewModel type
+3. Each binding path is verified against the ViewModel via reflection
+4. Diagnostics are reported with precise line/column locations
+
+### ViewModel Resolution
+
+The analyzer resolves ViewModels automatically:
+
+1. **DesignInstance** — `d:DataContext="{d:DesignInstance Type=vm:MyViewModel}"` takes priority
+2. **Convention** — Falls back to naming convention: `.Views.MyView` → `.ViewModels.MyViewModel`
+
+If both fail, BG004 (info-level) is emitted and the file is skipped.
+
+---
+
+## Runtime Evaluation (BindGuardRuntime)
+
+Creates an off-screen WPF window to fully evaluate bindings, catching type mismatches and converter errors that static analysis cannot detect.
+
+### Basic Usage
 
 ```csharp
-using Pane;
-using Xunit;
-
-public class MyViewBindingTests
+[BindGuardFact]  // Runs on STA thread with WPF Application context
+public void MyView_NoBindingErrors()
 {
-    [Fact]
-    public void MyView_AllBindingsValid()
+    var vm = new MyViewModel();
+    BindGuardRuntime.Evaluate<MyView>(vm, scope =>
     {
-        PaneAssert.ForXaml("Views/MyView.xaml")
-            .WithViewModel<MyViewModel>()
-            .Verify();
-    }
+        scope.AssertNoBindingErrors();
+    });
 }
 ```
 
-### XAMLファイルのパス
-
-テストプロジェクトの `.csproj` でXAMLファイルを出力ディレクトリにコピーする設定が必要です:
-
-```xml
-<ItemGroup>
-  <!-- WPFプロジェクトではPage扱いを外す -->
-  <Page Remove="TestFixtures\**\*.xaml" />
-  <Content Include="TestFixtures\**\*.xaml">
-    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-  </Content>
-</ItemGroup>
-```
-
-または、テスト対象のXAMLが別プロジェクトにある場合は絶対パスで指定します:
+### From Non-STA Threads
 
 ```csharp
-PaneAssert.ForXaml(@"E:\MyProject\Views\MyView.xaml")
-    .WithViewModel<MyViewModel>()
-    .Verify();
+BindGuardRuntime.EvaluateOnSta<MyView>(vm, scope =>
+{
+    scope.AssertNoBindingErrors();
+});
 ```
 
----
+### xUnit Attributes
 
-## 検証されるもの・されないもの
-
-### 検証される
-
-| パターン | 例 | 検証内容 |
-|---------|-----|---------|
-| プロパティバインディング | `{Binding Name}` | VMにNameプロパティが存在するか |
-| ネストパス | `{Binding Navigation.CurrentPath}` | 各セグメントが存在するか |
-| コマンドバインディング | `{Binding SaveCommand}` | ICommand型プロパティまたは[RelayCommand]メソッドが存在するか |
-| 空パス | `{Binding}`, `{Binding Path=.}` | DataContext自体への参照 → 常にvalid |
-
-### 自動スキップされる（検証対象外）
-
-| パターン | 理由 |
-|---------|------|
-| `DataTemplate` / `ItemTemplate` 内 | DataContextがVMではなくコレクション要素型になるため |
-| `Style` / `Setter` 内 | ターゲット型が静的に不明 |
-| `GridViewColumn` / `DataGridColumn` 内 | ItemsSourceの要素型にバインドされるため |
-| `ElementName` 参照 | 他のUI要素のプロパティを参照しているため |
-| `RelativeSource` (祖先コンテキスト未登録時) | 祖先のDataContextが不明 |
-| `TemplateBinding` | ControlTemplate内でDP間を接続するもの |
-
-### 正しく検出される（修正が必要なケース）
-
-| パターン | 説明 |
-|---------|------|
-| VMに存在しないプロパティ | `{Binding Naem}` のようなタイポ |
-| リネーム後の不一致 | VMプロパティをリネームしたがXAMLを更新し忘れた |
-| View自身のDPへのバインディング | コードビハインドで定義したDependencyPropertyに `{Binding MyDP}` で直接バインド → VMに無いためエラーになる |
+| Attribute | Description |
+|-----------|-------------|
+| `[BindGuardFact]` | Like `[Fact]` but runs on STA thread with WPF Application context |
+| `[BindGuardTheory]` | Like `[Theory]` but runs on STA thread with WPF Application context |
 
 ---
 
-## よくあるパターンと対処法
+## What Gets Verified
 
-### View自身のDependencyPropertyへのバインディング
+| Pattern | Example | Verification |
+|---------|---------|-------------|
+| Property binding | `{Binding Name}` | Property exists on ViewModel |
+| Nested path | `{Binding Navigation.CurrentPath}` | Each segment exists in the type chain |
+| Command binding | `{Binding SaveCommand}` | ICommand property or `[RelayCommand]` method exists |
+| Empty path | `{Binding}`, `{Binding Path=.}` | DataContext reference — always valid |
+| Converter | `Converter={StaticResource MyConv}` | Resource key exists and resolves to IValueConverter |
+| MultiBinding | `<MultiBinding>` children | Each child `<Binding>` verified individually |
+
+## What Gets Skipped
+
+| Pattern | Reason |
+|---------|--------|
+| DataTemplate / ItemTemplate | DataContext is a collection item, not the ViewModel |
+| DataTemplate with DataType | Verified against the DataType (not skipped) |
+| Style / DataTrigger / MultiDataTrigger | Target type is statically unknown |
+| Setter / GridViewColumn / DataGridColumn | Bound to ItemsSource element type |
+| ElementName reference | References another UI element's property |
+| RelativeSource (unregistered ancestor) | Ancestor DataContext unknown |
+| TemplateBinding | Connects DPs within a ControlTemplate |
+| Source= bindings | Explicit source object, not DataContext |
+
+---
+
+## Common Patterns
+
+### View's Own DependencyProperty
 
 ```xml
-<!-- NG: VMに CommandBarMessage は無い -->
+<!-- Error: CommandBarMessage doesn't exist on the ViewModel -->
 <TextBlock Text="{Binding CommandBarMessage}" />
 ```
 
-これはPaneが**正しく**検出するエラーです。WPF的には以下のいずれかで修正すべきです:
+BindGuard **correctly** reports this as an error. Fix with explicit source:
 
 ```xml
-<!-- 修正案1: RelativeSource Self を使う -->
+<!-- Fix: Use RelativeSource Self -->
 <TextBlock Text="{Binding CommandBarMessage, RelativeSource={RelativeSource Self}}" />
 
-<!-- 修正案2: ElementName を使う -->
+<!-- Fix: Use ElementName -->
 <TextBlock Text="{Binding CommandBarMessage, ElementName=MyUserControl}" />
 ```
 
-いずれの修正もPaneはスキップ対象として扱うため、エラーは解消されます。
-
-### 祖先のDataContextを参照するバインディング
-
-```xml
-<!-- ItemTemplate内から親UserControlのVMコマンドを呼ぶ -->
-<Button Command="{Binding DataContext.DeleteCommand,
-        RelativeSource={RelativeSource AncestorType=UserControl}}" />
-```
-
-祖先VM型を登録することで検証可能です:
-
-```csharp
-PaneAssert.ForXaml("Views/MyListView.xaml")
-    .WithViewModel<MyListViewModel>()
-    .WithAncestorContext<UserControl, MyListViewModel>()
-    .Verify();
-```
-
-### 複数のアセンブリからVM型を解決する
-
-テスト対象のVMが別アセンブリにある場合:
-
-```csharp
-// アセンブリを明示的にロード
-var vmAssembly = Assembly.LoadFrom("path/to/MyApp.dll");
-
-XamlAnalyzer.ForXaml("Views/MyView.xaml")
-    .ResolveViewModel(vmAssembly)
-    .Analyze();
-```
+Both fixes are automatically skipped by BindGuard.
 
 ---
 
-## テストプロジェクトの構成例
+## Test Project Setup
+
+### Example Structure
 
 ```
 MyApp.Tests/
@@ -137,28 +148,24 @@ MyApp.Tests/
   Bindings/
     MainWindowBindingTests.cs
     SettingsViewBindingTests.cs
-    ...
 ```
 
-### csproj 設定
+### csproj
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net9.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Pane.Core" Version="0.0.9" />
+    <PackageReference Include="BindGuard.Wpf" Version="0.0.15" />
+    <PackageReference Include="BindGuard.Xunit" Version="0.0.15" />
     <PackageReference Include="xunit" Version="2.9.3" />
-    <!-- Mode 2 を使う場合は追加 -->
-    <!-- <PackageReference Include="Pane.Wpf" Version="0.0.9" /> -->
-    <!-- <PackageReference Include="Pane.Xunit" Version="0.0.9" /> -->
   </ItemGroup>
 
   <ItemGroup>
-    <!-- テスト対象プロジェクトを参照 -->
     <ProjectReference Include="..\MyApp\MyApp.csproj" />
   </ItemGroup>
 </Project>
@@ -166,31 +173,31 @@ MyApp.Tests/
 
 ---
 
-## ドッグフードで判明した知見
+## Limitations
 
-### 偽陽性のほとんどはDataTemplate内
-
-初回実行では約100件のエラーが出ることがありますが、大半は `DataTemplate` / `ItemTemplate` / `Style` 内のバインディングです。v0.0.9以降はこれらを自動スキップするため、初回から精度の高い結果が得られます。
-
-### 残るエラーはWPF設計の改善ポイント
-
-Paneが検出してスキップしないエラーは、多くの場合WPF側の設計として改善すべき箇所です:
-
-- **View自身のDPへの暗黙的バインディング** → `RelativeSource Self` を明示すべき
-- **VMプロパティのタイポ** → そのまま修正
-- **リネーム漏れ** → そのまま修正
-
-### Mode 1だけで十分なケースが多い
-
-静的解析（Mode 1）だけで「プロパティ名の存在確認」という最も頻度の高い問題を検出できます。Mode 2（ランタイム評価）は型不一致やコンバーターエラーの検出に有用ですが、セットアップコストが高いため、まずMode 1から始めることを推奨します。
+| Limitation | Description |
+|------------|-------------|
+| DataTemplate without DataType | Collection item type cannot be resolved statically |
+| AncestorLevel | Cannot distinguish multiple ancestors of the same type |
+| Dynamic DataContext | `DataContext = new Foo()` in code-behind is invisible to XAML analysis |
+| Merged ResourceDictionary | Resources merged from external assemblies are not resolved (same-assembly resources are resolved automatically) |
 
 ---
 
-## 制限事項
+## Dogfooding Insights
 
-| 制限 | 説明 |
-|-----|------|
-| DataTemplate内は検証不可 | コレクション要素の型を静的に解決できないため |
-| `AncestorLevel` 未対応 | 同型の祖先が複数段ある場合、レベル指定を区別できない |
-| 動的DataContext | コードで `DataContext = new Foo()` する場合、XAML上にヒントがないと型解決できない |
-| Merged ResourceDictionary | App.xamlからマージされるリソース辞書のコンバーターは `WithResources()` で明示指定が必要 |
+### Most false positives come from DataTemplate
+
+Initial runs on large codebases may report many errors from DataTemplate / ItemTemplate / Style bindings. These are automatically skipped, yielding accurate results from the first run.
+
+### Remaining errors are design improvements
+
+Errors that BindGuard reports and does not skip are often genuine WPF design issues:
+
+- **Implicit binding to View's own DP** → Should use `RelativeSource Self`
+- **Property name typos** → Fix directly
+- **Post-rename mismatches** → Fix directly
+
+### The Analyzer covers most cases
+
+The Analyzer alone catches the most common problem: property name mismatches. Runtime evaluation adds value for type mismatches and converter errors but has higher setup cost. Start with the Analyzer.

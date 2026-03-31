@@ -32,10 +32,13 @@ jobs:
           fi
 
       - name: Run tests (Core)
-        run: dotnet test tests/Pane.Core.Tests --configuration Release
+        run: dotnet test tests/BindGuard.Core.Tests --configuration Release
 
       - name: Run tests (Wpf)
-        run: dotnet test tests/Pane.Wpf.Tests --configuration Release
+        run: dotnet test tests/BindGuard.Wpf.Tests --configuration Release
+
+      - name: Run tests (Analyzers)
+        run: dotnet test tests/BindGuard.Analyzers.Tests --configuration Release
 
       - name: Pack NuGet packages
         run: dotnet pack --configuration Release -p:Version=${{ steps.version.outputs.VERSION }} --output ./nupkgs

@@ -9,9 +9,11 @@
     <VersionPrefix>0.0.15</VersionPrefix>
 
     <!-- NuGet パッケージ共通設定 -->
-    <Authors>pane contributors</Authors>
+    <Authors>bareforge</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageTags>wpf;xaml;testing;binding;headless</PackageTags>
     <RepositoryType>git</RepositoryType>
+    <RepositoryUrl>https://github.com/bareforge/bind-guard</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/bareforge/bind-guard</PackageProjectUrl>
   </PropertyGroup>
 </Project>
