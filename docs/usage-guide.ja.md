@@ -7,7 +7,7 @@
 ### Analyzer（ゼロコンフィグ、推奨）
 
 ```xml
-<PackageReference Include="BindGuard.Analyzers" Version="0.0.15" />
+<PackageReference Include="BindGuard.Analyzers" Version="0.1.0" />
 ```
 
 追加設定不要。XAML ファイルは MSBuild targets により自動登録される。
@@ -15,8 +15,8 @@
 ### ランタイム評価テスト（Windows のみ）
 
 ```xml
-<PackageReference Include="BindGuard.Wpf" Version="0.0.15" />
-<PackageReference Include="BindGuard.Xunit" Version="0.0.15" />
+<PackageReference Include="BindGuard.Wpf" Version="0.1.0" />
+<PackageReference Include="BindGuard.Xunit" Version="0.1.0" />
 ```
 
 ---
@@ -160,8 +160,8 @@ MyApp.Tests/
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="BindGuard.Wpf" Version="0.0.15" />
-    <PackageReference Include="BindGuard.Xunit" Version="0.0.15" />
+    <PackageReference Include="BindGuard.Wpf" Version="0.1.0" />
+    <PackageReference Include="BindGuard.Xunit" Version="0.1.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
   </ItemGroup>
 

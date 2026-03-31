@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.0.15] - 2026-03-30
+## [0.1.0] - 2026-03-31
 
 ### Project Rename: Pane → BindGuard
 - All packages renamed: `Pane.*` → `BindGuard.*`

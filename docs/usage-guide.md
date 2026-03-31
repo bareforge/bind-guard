@@ -7,7 +7,7 @@
 ### Analyzer (zero-config, recommended)
 
 ```xml
-<PackageReference Include="BindGuard.Analyzers" Version="0.0.15" />
+<PackageReference Include="BindGuard.Analyzers" Version="0.1.0" />
 ```
 
 No further setup needed. XAML files are registered automatically via MSBuild targets.
@@ -15,8 +15,8 @@ No further setup needed. XAML files are registered automatically via MSBuild tar
 ### Runtime Evaluation Tests (Windows only)
 
 ```xml
-<PackageReference Include="BindGuard.Wpf" Version="0.0.15" />
-<PackageReference Include="BindGuard.Xunit" Version="0.0.15" />
+<PackageReference Include="BindGuard.Wpf" Version="0.1.0" />
+<PackageReference Include="BindGuard.Xunit" Version="0.1.0" />
 ```
 
 ---
@@ -160,8 +160,8 @@ MyApp.Tests/
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="BindGuard.Wpf" Version="0.0.15" />
-    <PackageReference Include="BindGuard.Xunit" Version="0.0.15" />
+    <PackageReference Include="BindGuard.Wpf" Version="0.1.0" />
+    <PackageReference Include="BindGuard.Xunit" Version="0.1.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
   </ItemGroup>
 

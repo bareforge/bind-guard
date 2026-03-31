@@ -32,7 +32,7 @@ BindGuard は XAML 内の `{Binding}` 式をパースし、ViewModel 型のプ�
 NuGet パッケージを追加するだけ。テストコード不要。
 
 ```xml
-<PackageReference Include="BindGuard.Analyzers" Version="0.0.15" />
+<PackageReference Include="BindGuard.Analyzers" Version="0.1.0" />
 ```
 
 ビルドすると IDE の Error List と `dotnet build` 出力に診断が表示される:
@@ -66,8 +66,8 @@ public void MyView_NoBindingErrors()
 ```
 
 ```xml
-<PackageReference Include="BindGuard.Wpf" Version="0.0.15" />
-<PackageReference Include="BindGuard.Xunit" Version="0.0.15" />
+<PackageReference Include="BindGuard.Wpf" Version="0.1.0" />
+<PackageReference Include="BindGuard.Xunit" Version="0.1.0" />
 ```
 
 ## パッケージ

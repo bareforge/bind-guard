@@ -32,7 +32,7 @@ BindGuard parses `{Binding}` expressions in XAML and verifies them against ViewM
 Add the NuGet package. No test code required.
 
 ```xml
-<PackageReference Include="BindGuard.Analyzers" Version="0.0.15" />
+<PackageReference Include="BindGuard.Analyzers" Version="0.1.0" />
 ```
 
 Build your project — diagnostics appear in the IDE Error List and `dotnet build` output:
@@ -66,8 +66,8 @@ public void MyView_NoBindingErrors()
 ```
 
 ```xml
-<PackageReference Include="BindGuard.Wpf" Version="0.0.15" />
-<PackageReference Include="BindGuard.Xunit" Version="0.0.15" />
+<PackageReference Include="BindGuard.Wpf" Version="0.1.0" />
+<PackageReference Include="BindGuard.Xunit" Version="0.1.0" />
 ```
 
 ## Packages
