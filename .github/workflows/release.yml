@@ -25,7 +25,7 @@ jobs:
       - name: Verify version consistency
         shell: bash
         run: |
-          PROPS_VERSION=$(grep -oP '<VersionPrefix>\K[^<]+' Directory.Build.props)
+          PROPS_VERSION=$(sed -n 's/.*<VersionPrefix>\(.*\)<\/VersionPrefix>.*/\1/p' Directory.Build.props)
           if [ "$PROPS_VERSION" != "${{ steps.version.outputs.VERSION }}" ]; then
             echo "ERROR: Tag version (${{ steps.version.outputs.VERSION }}) != Directory.Build.props ($PROPS_VERSION)"
             exit 1
